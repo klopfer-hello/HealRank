@@ -123,7 +123,7 @@ function Tracker:FinalizeRun(silent)
 	if not result then return end
 
 	local entry = HR.History.AddEntry(run, result)
-	HR.Comm.BroadcastSummary()
+	HR.Comm.BroadcastInstance(entry)
 	if not silent and HR.db.options.autoShowPopup then
 		HR.Popup.ShowSafe(entry)
 	else

@@ -25,6 +25,9 @@ local COMMANDS = {
 		HR.Popup.ShowLast()
 	end,
 	history = function()
+		HR.History.PrintHighscores()
+	end,
+	log = function()
 		HR.History.PrintRecent(10)
 	end,
 	brag = function()
@@ -55,8 +58,9 @@ local function printHelp()
 	HR:Print("v%s — commands:", HR.VERSION)
 	local lines = {
 		"/healrank show — show the last result popup",
-		"/healrank board — open the leaderboard",
-		"/healrank history — list the last 10 graded runs",
+		"/healrank board — open the highscores per instance",
+		"/healrank history — your best score per instance",
+		"/healrank log — list the last 10 graded runs",
 		"/healrank status — info about the current run",
 		"/healrank brag — post your average rank to the group chat",
 		"/healrank options — open the options",

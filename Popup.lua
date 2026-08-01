@@ -103,7 +103,7 @@ function Popup.Show(entry)
 	local grade = HR.Data.GradeForScore(entry.score)
 	local r, g, b = grade.color[1], grade.color[2], grade.color[3]
 
-	frame.title:SetText(entry.instance or "HealRank")
+	frame.title:SetText(HR.History.InstanceLabel(entry))
 	frame.rank:SetTexture(grade.texture)
 
 	-- the relative bonus/malus vs the other healers rides on the score line

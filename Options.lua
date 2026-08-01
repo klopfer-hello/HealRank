@@ -59,16 +59,16 @@ local function BuildOptionsTable()
 				},
 			},
 			leaderboard = {
-				type = "group", name = "Leaderboard", order = 2,
+				type = "group", name = "Highscores", order = 2,
 				args = {
-					head = { type = "header", name = "Leaderboard", order = 0 },
+					head = { type = "header", name = "Highscores", order = 0 },
 					note = {
 						type = "description", order = 1,
-						name = "Results are exchanged addon-to-addon with other HealRank users in your guild and group — nothing is posted to visible chat. The score formula is identical for everyone so entries stay comparable.\n",
+						name = "Highscores are ranked per instance and difficulty, and exchanged addon-to-addon with other HealRank users in your guild and group — nothing is posted to visible chat. The score formula is identical for everyone so entries stay comparable.\n",
 					},
 					share = {
 						type = "toggle", name = "Share my results", order = 2, width = "full",
-						desc = "Sends your result summary to other HealRank users after each graded run and answers their leaderboard refreshes. When off you can still see others.",
+						desc = "Sends your best score per instance to other HealRank users after each graded run and answers their leaderboard refreshes. When off you can still see others.",
 						get = function() return opts().shareResults ~= false end,
 						set = function(_, v) opts().shareResults = v end,
 					},
