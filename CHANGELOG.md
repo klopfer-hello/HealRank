@@ -14,4 +14,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Result popup with rank artwork, score and per-metric breakdown
 - Per-character run history (`/healrank history`)
 - Optional chat brag (`/healrank brag`, off by default)
+- Guild/group leaderboard via addon communication (`/healrank board`)
+- Minimap button (leaderboard, last result, options)
 - Options panel under Interface > AddOns > HealRank

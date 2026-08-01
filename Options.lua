@@ -1,38 +1,18 @@
 -- HealRank -- options (AceConfig)
 -- Same pattern as the author's other addons: an AceConfig table mounted
 -- under Interface > AddOns, opened via /healrank options.
+--
+-- Deliberately NOT configurable: the metric weights. Scores are shared to
+-- the leaderboard, so the formula is fixed for everyone (Data.WEIGHTS).
 local _, HR = ...
 local Options = {}
 HR.Options = Options
-
-local WEIGHT_ORDER = { "healShare", "deaths", "overheal", "mana", "uptime" }
 
 local function opts()
 	return HR.db.options
 end
 
-local function weightOption(key, order)
-	return {
-		type = "range", name = HR.Data.METRIC_LABELS[key], order = order,
-		desc = "Weight of this metric in the total score. Weights do not have to add up to 100 — they are normalized.",
-		min = 0, max = 50, step = 1, width = "full",
-		get = function() return opts().weights[key] end,
-		set = function(_, v) opts().weights[key] = v end,
-	}
-end
-
 local function BuildOptionsTable()
-	local weightArgs = {
-		head = { type = "header", name = "Metric weights", order = 0 },
-		note = {
-			type = "description", order = 1,
-			name = "How much each metric counts. Metrics that cannot be measured for your class (e.g. HoT uptime on a Paladin) are skipped and the rest is re-weighted.\n",
-		},
-	}
-	for i, key in ipairs(WEIGHT_ORDER) do
-		weightArgs[key] = weightOption(key, i + 1)
-	end
-
 	return {
 		type = "group",
 		childGroups = "tree",
@@ -41,27 +21,36 @@ local function BuildOptionsTable()
 				type = "group", name = "General", order = 1,
 				args = {
 					head = { type = "header", name = "General", order = 0 },
+					minimap = {
+						type = "toggle", name = "Show minimap button", order = 1, width = "full",
+						desc = "Shows or hides the round HealRank button on the minimap edge.",
+						get = function() return not opts().minimap.hide end,
+						set = function(_, v)
+							opts().minimap.hide = not v
+							HR.MinimapButton.UpdateShown()
+						end,
+					},
 					autoShow = {
-						type = "toggle", name = "Show result popup automatically", order = 1, width = "full",
+						type = "toggle", name = "Show result popup automatically", order = 2, width = "full",
 						desc = "Shows the grade popup when a run is finalized. When off, a chat line appears instead (/healrank show opens the popup).",
 						get = function() return opts().autoShowPopup end,
 						set = function(_, v) opts().autoShowPopup = v end,
 					},
 					sound = {
-						type = "toggle", name = "Play fanfare on an S rank", order = 2, width = "full",
+						type = "toggle", name = "Play fanfare on an S rank", order = 3, width = "full",
 						desc = "Plays a level-up fanfare when you score an S.",
 						get = function() return opts().playSound end,
 						set = function(_, v) opts().playSound = v end,
 					},
 					grace = {
-						type = "range", name = "Finalize after leaving (seconds)", order = 3, width = "full",
+						type = "range", name = "Finalize after leaving (seconds)", order = 4, width = "full",
 						desc = "How long you can stay outside the instance (corpse runs, quick repairs) before the run is closed and graded.",
 						min = 30, max = 600, step = 10,
 						get = function() return opts().graceSeconds end,
 						set = function(_, v) opts().graceSeconds = v end,
 					},
 					minCombat = {
-						type = "range", name = "Minimum combat time (seconds)", order = 4, width = "full",
+						type = "range", name = "Minimum combat time (seconds)", order = 5, width = "full",
 						desc = "Runs with less total combat time than this are not graded.",
 						min = 0, max = 900, step = 30,
 						get = function() return opts().minCombatTime end,
@@ -69,9 +58,21 @@ local function BuildOptionsTable()
 					},
 				},
 			},
-			weights = {
-				type = "group", name = "Score weights", order = 2,
-				args = weightArgs,
+			leaderboard = {
+				type = "group", name = "Leaderboard", order = 2,
+				args = {
+					head = { type = "header", name = "Leaderboard", order = 0 },
+					note = {
+						type = "description", order = 1,
+						name = "Results are exchanged addon-to-addon with other HealRank users in your guild and group — nothing is posted to visible chat. The score formula is identical for everyone so entries stay comparable.\n",
+					},
+					share = {
+						type = "toggle", name = "Share my results", order = 2, width = "full",
+						desc = "Sends your result summary to other HealRank users after each graded run and answers their leaderboard refreshes. When off you can still see others.",
+						get = function() return opts().shareResults ~= false end,
+						set = function(_, v) opts().shareResults = v end,
+					},
+				},
 			},
 			brag = {
 				type = "group", name = "Chat brag", order = 3,

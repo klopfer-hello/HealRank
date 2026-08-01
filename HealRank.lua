@@ -17,15 +17,11 @@ local DEFAULTS = {
 		bragChannel = "AUTO",      -- AUTO | PARTY | RAID
 		graceSeconds = 120,        -- time outside the instance before a run is finalized
 		minCombatTime = 180,       -- ignore runs with less combat than this (seconds)
-		weights = {
-			healShare = 30,
-			deaths = 25,
-			overheal = 20,
-			mana = 15,
-			uptime = 10,
-		},
+		shareResults = true,       -- broadcast summaries to other HealRank users
+		minimap = { hide = false, angle = 200 },
 	},
 	history = {},                  -- array of finished run records
+	leaderboard = {},              -- [playerName] = summary received via comm
 	currentRun = nil,              -- in-progress run (survives /reload)
 }
 
@@ -96,6 +92,9 @@ HR:RegisterEvent("ADDON_LOADED", function(self, name)
 	if name ~= ADDON_NAME then return end
 	HealRankDB = HealRankDB or {}
 	copyDefaults(DEFAULTS, HealRankDB)
+	-- migration: weights were briefly user-configurable; they are fixed now
+	-- so shared leaderboard scores stay comparable
+	HealRankDB.options.weights = nil
 	self.db = HealRankDB
 end)
 
@@ -110,6 +109,8 @@ HR:RegisterEvent("PLAYER_LOGIN", function(self)
 	self.isHealerClass = self.Data.HEALER_CLASSES[classToken] or false
 
 	self.Tracker:Init()
+	self.Comm.Init()
 	self.Options.Create()
+	self.MinimapButton.Create()
 	self:Print("v%s loaded. Type /healrank for commands.", self.VERSION)
 end)

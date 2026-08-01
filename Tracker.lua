@@ -94,6 +94,7 @@ function Tracker:FinalizeRun()
 	if not result then return end
 
 	local entry = HR.History.AddEntry(run, result)
+	HR.Comm.BroadcastSummary()
 	if HR.db.options.autoShowPopup then
 		HR.Popup.Show(entry)
 	else

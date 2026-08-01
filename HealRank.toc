@@ -18,6 +18,9 @@ Data.lua
 Score.lua
 History.lua
 Tracker.lua
+Comm.lua
 Popup.lua
+Leaderboard.lua
 Options.lua
+MinimapButton.lua
 Commands.lua

@@ -117,6 +117,17 @@ Data.HEALER_DETECT_THRESHOLD = 0.25
 -- bonus/malus vs other healers present (spec 5.2)
 Data.RELATIVE_BONUS = 5
 
+-- Metric weights (spec 5.1). HARD-CODED by design: results are shared to
+-- the guild leaderboard, so the formula must be identical for everyone —
+-- user-tunable weights would make scores incomparable and gameable.
+Data.WEIGHTS = {
+	healShare = 30,
+	deaths = 25,
+	overheal = 20,
+	mana = 15,
+	uptime = 10,
+}
+
 Data.METRIC_LABELS = {
 	healShare = "Heal share",
 	deaths = "Deaths",

@@ -152,7 +152,9 @@ function Score.Compute(run)
 	Clamp = HR.Clamp
 
 	local result = { metrics = {} }
-	local weights = HR.db.options.weights
+	-- fixed weights (Data.WEIGHTS): scores are shared and compared across
+	-- players, so the formula is not user-configurable
+	local weights = Data.WEIGHTS
 	local weightedSum, weightTotal = 0, 0
 
 	for _, key in ipairs(Data.METRIC_ORDER) do

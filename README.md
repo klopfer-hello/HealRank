@@ -19,8 +19,10 @@ built from five metrics:
 | **Mana efficiency** — healing done per mana spent | 15 % |
 | **HoT uptime** — time your class's HoTs/shields were running | 10 % |
 
-Weights are configurable. Metrics that don't apply to your class (Paladins
-have no HoT in TBC) are skipped and re-weighted automatically.
+The weights are **fixed by design** — results are shared to the guild
+leaderboard, so the formula has to be identical (and un-gameable) for
+everyone. Metrics that don't apply to your class (Paladins have no HoT in
+TBC) are skipped and re-weighted automatically.
 
 Supported healers: Holy Priest, Restoration Druid, Restoration Shaman,
 Holy Paladin.
@@ -35,15 +37,26 @@ Holy Paladin.
 Just run dungeons and heal. When you leave the instance (or finish with
 `/healrank end`), the grade popup appears.
 
+The minimap button opens the leaderboard (right-click: last result,
+shift-click: options).
+
 | Command | Effect |
 |---|---|
 | `/healrank show` | Reopen the last result popup |
+| `/healrank board` | Open the leaderboard |
 | `/healrank history` | List your last 10 graded runs |
 | `/healrank status` | Info about the run in progress |
 | `/healrank end` | Finalize and grade the current run now |
 | `/healrank brag` | Post your average rank to party/raid chat |
 | `/healrank options` | Open the options panel |
 | `/healrank test` | Preview the popup with sample data |
+
+## Leaderboard
+
+HealRank users in your guild and group exchange result summaries
+addon-to-addon (never in visible chat). The leaderboard
+(`/healrank board` or the minimap button) ranks everyone by average
+score. Sharing can be turned off in the options.
 
 ## Fair play notes
 

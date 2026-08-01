@@ -34,6 +34,12 @@ local COMMANDS = {
 	config = function()
 		HR.Options.Toggle()
 	end,
+	board = function()
+		HR.Leaderboard.Toggle()
+	end,
+	leaderboard = function()
+		HR.Leaderboard.Toggle()
+	end,
 	status = function()
 		HR:Print(HR.Tracker:Status())
 	end,
@@ -54,6 +60,7 @@ local function printHelp()
 	HR:Print("v%s — commands:", HR.VERSION)
 	local lines = {
 		"/healrank show — show the last result popup",
+		"/healrank board — open the leaderboard",
 		"/healrank history — list the last 10 graded runs",
 		"/healrank status — info about the current run",
 		"/healrank end — finalize the current run now",
