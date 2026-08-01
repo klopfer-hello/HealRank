@@ -35,11 +35,15 @@ Holy Paladin.
 
 - **[Details! Damage Meter](https://www.curseforge.com/wow/addons/details)** —
   hard requirement; HealRank reads its combat segments.
+- **RaidDeathTracker** — optional. When installed, HealRank knows the
+  moment an instance is cleared and shows your grade right after the last
+  boss instead of waiting until you leave.
 
 ## Usage
 
-Just run dungeons and heal. When you leave the instance for good, the
-grade popup appears (corpse runs and quick repair trips don't end a run).
+Just run dungeons and heal. The grade popup appears right after the last
+boss dies (with RaidDeathTracker installed), otherwise about 20 seconds
+after you leave the instance — corpse runs don't end a run.
 If the group disbands, the run is graded when at least one boss died and
 discarded otherwise — pure trash-wipe sessions never count.
 

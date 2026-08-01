@@ -14,6 +14,7 @@ local MAX_BUFFS_PER_UNIT = 40
 local RESUME_MAX_AGE = 3600 -- seconds an interrupted run stays resumable
 local DISBAND_GRACE = 30 -- short finalize delay once the group is gone
 local LEAVE_GRACE_ALIVE = 20 -- delay after walking out alive (run is over)
+local COMPLETION_CHECK_DELAY = 3 -- lets the death tracker record the kill first
 
 -- UnitBuff was removed on some modern clients in favor of C_UnitAuras
 local UnitBuff = UnitBuff or function(unit, index)
@@ -290,6 +291,40 @@ function Tracker:OnCombatEnd(combatObject)
 
 	-- a fresh gear reading now and then (upgrades looted mid-run)
 	run.ilvl = math.max(run.ilvl or 0, Tracker.AverageItemLevel())
+
+	-- after a boss died the instance may be cleared — grade on the spot
+	if run.bossKills > 0 and not run.completed then
+		C_Timer.After(COMPLETION_CHECK_DELAY, function()
+			Tracker:CheckInstanceComplete()
+		end)
+	end
+end
+
+--------------------------------------------------------------------------
+-- Instance completion (spec: popup after the last boss)
+--
+-- Soft integration with RaidDeathTracker: it maintains an end-boss and
+-- required-boss table per instance and flags its run log as finished the
+-- moment the instance is effectively cleared. When it is installed the
+-- run is graded right there instead of waiting for the zone-out; without
+-- it the normal leave-the-instance flow applies.
+--------------------------------------------------------------------------
+
+local function instanceIsComplete()
+	local config = _G.RDTConfig
+	local log = config and config.raidLog
+	if not log or not log.finalDown then return false end
+	-- the flag must belong to the instance we are actually in
+	return log.zone == GetRealZoneText()
+end
+
+function Tracker:CheckInstanceComplete()
+	local run = self.run
+	if not run or run.completed then return end
+	if not instanceIsComplete() then return end
+	run.completed = true
+	HR:Print("Instance cleared — grading now.")
+	self:FinalizeRun()
 end
 
 --------------------------------------------------------------------------
@@ -540,6 +575,8 @@ function Tracker:Status()
 	end
 	if self.finalizeTimer then
 		HR:Print("Grading is pending — the popup follows shortly.")
+	elseif not _G.RDTConfig then
+		HR:Print("Grading happens when you leave the instance.")
 	end
 	return string.format(
 		"%s (%s) — combat %.0fs, deaths %d, dispels %d, bosses %d, my healing %s, mana %d, ilvl %d",
