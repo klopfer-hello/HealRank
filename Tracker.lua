@@ -13,6 +13,7 @@ local AURA_SAMPLE_INTERVAL = 0.5
 local MAX_BUFFS_PER_UNIT = 40
 local RESUME_MAX_AGE = 3600 -- seconds an interrupted run stays resumable
 local DISBAND_GRACE = 30 -- short finalize delay once the group is gone
+local LEAVE_GRACE_ALIVE = 20 -- delay after walking out alive (run is over)
 
 -- UnitBuff was removed on some modern clients in favor of C_UnitAuras
 local UnitBuff = UnitBuff or function(unit, index)
@@ -31,6 +32,16 @@ local POWER_MANA = (Enum and Enum.PowerType and Enum.PowerType.Mana) or 0
 --------------------------------------------------------------------------
 -- Run lifecycle
 --------------------------------------------------------------------------
+
+-- Details reports cross-realm actors as "Name-Realm" while UnitName gives
+-- the bare name; comparing the two forms would lose the own healing
+function Tracker.ShortName(name)
+	if not name then return nil end
+	if Ambiguate then
+		return Ambiguate(name, "short")
+	end
+	return string.match(name, "^([^%-]+)") or name
+end
 
 local function newRun()
 	local name, instanceType, difficultyID, difficultyName,
@@ -151,8 +162,14 @@ function Tracker:OnZoneChanged()
 			if self.run.groupGone then
 				-- group already dissolved — the run cannot be completed
 				self:ScheduleFinalize(DISBAND_GRACE, true)
-			else
+			elseif UnitIsDeadOrGhost("player") then
+				-- corpse run: the player is on the way back, wait it out
 				self:ScheduleFinalize(HR.db.options.graceSeconds or 120)
+			else
+				-- walked out alive: the run is over, grade it promptly
+				self:ScheduleFinalize(LEAVE_GRACE_ALIVE)
+				HR:Print("Left %s — grading in %d seconds (re-entering cancels).",
+					self.run.instanceName or "the instance", LEAVE_GRACE_ALIVE)
 			end
 		end
 	end
@@ -216,19 +233,23 @@ end
 -- Called on Details' COMBAT_PLAYER_LEAVE: fold the just-closed segment into
 -- the run. Segments are identified by combat number so nothing is counted
 -- twice (Details can re-fire events around segment cleanup).
-function Tracker:OnCombatEnd()
+-- combatObject is handed over by Details with the event; falling back to
+-- the current segment only if a future version stops passing it
+function Tracker:OnCombatEnd(combatObject)
 	local run = self.run
 	if not run or not inGradableInstance() then return end
 
-	local combat = Details:GetCombat(0)
-	if not combat then return end
+	local combat = combatObject or Details:GetCombat(0)
+	if not combat or not combat.GetCombatTime then return end
 
 	local combatNumber = combat:GetCombatNumber()
 	if run.processedCombats[combatNumber] then return end
 	run.processedCombats[combatNumber] = true
 
 	run.combatTime = run.combatTime + (combat:GetCombatTime() or 0)
-	run.deaths = run.deaths + #(combat:GetDeaths() or {})
+	-- deaths are NOT taken from the segment: Details only records deaths
+	-- that happen inside a combat segment and prunes its death log, so
+	-- HealRank counts them itself (see the death tracking section)
 	if combat.is_boss and combat.is_boss.killed then
 		run.bossKills = run.bossKills + 1
 	end
@@ -240,15 +261,17 @@ function Tracker:OnCombatEnd()
 		for _, actor in healContainer:ListActors() do
 			-- group players only; pets report through their owner
 			if actor.grupo and not actor.owner then
-				local name = (actor.Name and actor:Name()) or actor.nome
-				local entry = run.healers[name]
-				if not entry then
-					entry = { total = 0, overheal = 0, absorb = 0 }
-					run.healers[name] = entry
+				local name = Tracker.ShortName((actor.Name and actor:Name()) or actor.nome)
+				if name then
+					local entry = run.healers[name]
+					if not entry then
+						entry = { total = 0, overheal = 0, absorb = 0 }
+						run.healers[name] = entry
+					end
+					entry.total = entry.total + (actor.total or 0)
+					entry.overheal = entry.overheal + (actor.totalover or 0)
+					entry.absorb = entry.absorb + (actor.totalabsorb or 0)
 				end
-				entry.total = entry.total + (actor.total or 0)
-				entry.overheal = entry.overheal + (actor.totalover or 0)
-				entry.absorb = entry.absorb + (actor.totalabsorb or 0)
 			end
 		end
 	end
@@ -257,7 +280,7 @@ function Tracker:OnCombatEnd()
 	local miscContainer = combat:GetContainer(DETAILS_ATTRIBUTE_MISC)
 	if miscContainer then
 		for _, actor in miscContainer:ListActors() do
-			local name = (actor.Name and actor:Name()) or actor.nome
+			local name = Tracker.ShortName((actor.Name and actor:Name()) or actor.nome)
 			if name == run.myName and actor.dispell then
 				run.dispels = (run.dispels or 0) + actor.dispell
 				break
@@ -267,6 +290,76 @@ function Tracker:OnCombatEnd()
 
 	-- a fresh gear reading now and then (upgrades looted mid-run)
 	run.ilvl = math.max(run.ilvl or 0, Tracker.AverageItemLevel())
+end
+
+--------------------------------------------------------------------------
+-- Death tracking
+--
+-- Counted from the combat log rather than from Details' segment death
+-- log: deaths outside a segment (fall damage, dying to a lingering DoT
+-- after the fight) would otherwise be missed. Two classic pitfalls are
+-- handled: a Hunter's Feign Death fires UNIT_DIED without dying, and a
+-- Priest's Spirit of Redemption fires it twice.
+--------------------------------------------------------------------------
+
+local DEATH_DEBOUNCE = 20        -- seconds; suppresses the SoR double-fire
+local FEIGN_CONFIRM_DELAY = 3    -- seconds before a Hunter death is believed
+
+local lastDeathAt = {}           -- [name] = GetTime() of the counted death
+
+local function findUnitToken(name)
+	if UnitName("player") == name then
+		return "player"
+	end
+	if IsInRaid() then
+		for i = 1, GetNumGroupMembers() do
+			local unit = "raid" .. i
+			if UnitName(unit) == name then return unit end
+		end
+	else
+		for i = 1, 4 do
+			local unit = "party" .. i
+			if UnitName(unit) == name then return unit end
+		end
+	end
+	return nil
+end
+
+function Tracker:CountDeath(name)
+	local run = self.run
+	if not run then return end
+	local now = GetTime()
+	if lastDeathAt[name] and (now - lastDeathAt[name]) < DEATH_DEBOUNCE then
+		return
+	end
+	lastDeathAt[name] = now
+	run.deaths = (run.deaths or 0) + 1
+	run.lastUpdate = time()
+end
+
+function Tracker:OnCombatLogEvent()
+	if not self.run or not inGradableInstance() then return end
+
+	local _, subEvent, _, _, _, _, _, destGUID, destName = CombatLogGetCurrentEventInfo()
+	if subEvent ~= "UNIT_DIED" or not destGUID or not destName then return end
+	-- players only; creature deaths are irrelevant here
+	if destGUID:sub(1, 6) ~= "Player" then return end
+
+	local token = findUnitToken(destName)
+	if not token then return end -- not in our group
+
+	if select(2, UnitClass(token)) == "HUNTER" then
+		-- Feign Death also fires UNIT_DIED: believe it only if the hunter
+		-- is still dead a moment later
+		C_Timer.After(FEIGN_CONFIRM_DELAY, function()
+			if UnitIsDead(token) and UnitName(token) == destName then
+				Tracker:CountDeath(destName)
+			end
+		end)
+		return
+	end
+
+	self:CountDeath(destName)
 end
 
 --------------------------------------------------------------------------
@@ -401,8 +494,8 @@ function Tracker:Init()
 	end
 
 	local listener = Details:CreateEventListener()
-	listener:RegisterEvent("COMBAT_PLAYER_LEAVE", function()
-		Tracker:OnCombatEnd()
+	listener:RegisterEvent("COMBAT_PLAYER_LEAVE", function(_, combatObject)
+		Tracker:OnCombatEnd(combatObject)
 	end)
 	listener:RegisterEvent("DETAILS_DATA_RESET", function()
 		-- Details restarts its combat numbering after a data reset; stale
@@ -417,6 +510,9 @@ function Tracker:Init()
 	end)
 	HR:RegisterEvent("ZONE_CHANGED_NEW_AREA", function()
 		Tracker:OnZoneChanged()
+	end)
+	HR:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED", function()
+		Tracker:OnCombatLogEvent()
 	end)
 	HR:RegisterEvent("GROUP_LEFT", function()
 		Tracker:OnGroupLeft()
@@ -434,7 +530,17 @@ function Tracker:Status()
 	if not run then
 		return "No active run."
 	end
-	local mine = run.healers[run.myName] or { total = 0, overheal = 0 }
+	local mine = run.healers[run.myName]
+	if not mine then
+		-- no own healing folded in yet: either nothing healed, or the
+		-- name Details reports differs from ours (realm suffix)
+		return string.format(
+			"%s — no own healing recorded yet (tracking as \"%s\"), combat %.0fs, deaths %d",
+			run.instanceName or "?", run.myName or "?", run.combatTime, run.deaths or 0)
+	end
+	if self.finalizeTimer then
+		HR:Print("Grading is pending — the popup follows shortly.")
+	end
 	return string.format(
 		"%s (%s) — combat %.0fs, deaths %d, dispels %d, bosses %d, my healing %s, mana %d, ilvl %d",
 		run.instanceName or "?", run.difficulty or "?", run.combatTime, run.deaths,
