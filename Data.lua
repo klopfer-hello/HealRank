@@ -148,3 +148,19 @@ Data.METRIC_LABELS = {
 }
 
 Data.METRIC_ORDER = { "healShare", "deaths", "overheal", "mana", "uptime" }
+
+--------------------------------------------------------------------------
+-- UI palette, sampled from the popup art (dark navy panel, gold accents)
+--------------------------------------------------------------------------
+
+Data.PALETTE = {
+	panelBg = { 0.07, 0.09, 0.13, 0.96 },
+	panelBorder = { 0.72, 0.58, 0.20, 0.90 },
+	buttonBg = { 0.11, 0.14, 0.19, 1 },
+	buttonBorder = { 0.30, 0.26, 0.16, 1 },
+	buttonText = { 0.78, 0.78, 0.82 },
+	buttonHoverBg = { 0.16, 0.20, 0.27, 1 },
+	buttonActiveBg = { 0.20, 0.16, 0.06, 1 },
+	buttonActiveBorder = { 0.85, 0.68, 0.25, 1 },
+	buttonActiveText = { 1.00, 0.82, 0.20 },
+}

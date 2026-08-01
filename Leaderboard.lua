@@ -91,8 +91,7 @@ end
 --------------------------------------------------------------------------
 
 local function createFrame()
-	local template = BackdropTemplateMixin and "BackdropTemplate" or nil
-	frame = CreateFrame("Frame", "HealRankLeaderboard", UIParent, template)
+	frame = CreateFrame("Frame", "HealRankLeaderboard", UIParent)
 	frame:SetSize(WIDTH, 150 + MAX_ROWS * ROW_HEIGHT)
 	frame:SetPoint("CENTER")
 	frame:SetFrameStrata("DIALOG")
@@ -105,30 +104,19 @@ local function createFrame()
 	frame:Hide()
 	table.insert(UISpecialFrames, "HealRankLeaderboard")
 
-	-- colors picked from the popup art: dark navy panel, gold accents
-	if frame.SetBackdrop then
-		frame:SetBackdrop({
-			bgFile = "Interface\\Buttons\\WHITE8x8",
-			edgeFile = "Interface\\Buttons\\WHITE8x8",
-			edgeSize = 1,
-		})
-		frame:SetBackdropColor(0.07, 0.09, 0.13, 0.96)
-		frame:SetBackdropBorderColor(0.72, 0.58, 0.20, 0.9)
-	end
+	HR.Widgets.SkinPanel(frame)
 
 	frame.title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
 	frame.title:SetPoint("TOP", 0, -14)
 	frame.title:SetText("HealRank — Highscores")
 
-	local close = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
-	close:SetPoint("TOPRIGHT", -4, -4)
+	local close = HR.Widgets.Button(frame, 22, 22, "X")
+	close:SetPoint("TOPRIGHT", -8, -8)
+	close:SetScript("OnClick", function() frame:Hide() end)
 
-	-- view toggle: the active one is the disabled (pressed-looking) button
 	local function makeToggle(text, view, x)
-		local button = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-		button:SetSize(130, 22)
+		local button = HR.Widgets.Button(frame, 130, 22, text)
 		button:SetPoint("TOPLEFT", x, -42)
-		button:SetText(text)
 		button:SetScript("OnClick", function()
 			activeView = view
 			Leaderboard.Refresh()
@@ -136,7 +124,7 @@ local function createFrame()
 		return button
 	end
 	frame.toggleAll = makeToggle("Best overall", VIEW_ALL, 16)
-	frame.toggleMine = makeToggle("Personal best", VIEW_MINE, 150)
+	frame.toggleMine = makeToggle("Personal best", VIEW_MINE, 152)
 
 	local function cell(x, y, justify, fontObject)
 		local fs = frame:CreateFontString(nil, "OVERLAY", fontObject)
@@ -175,10 +163,8 @@ local function createFrame()
 	frame.more = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 	frame.more:SetPoint("BOTTOM", 0, 40)
 
-	frame.refresh = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-	frame.refresh:SetSize(90, 22)
+	frame.refresh = HR.Widgets.Button(frame, 100, 22, "Refresh")
 	frame.refresh:SetPoint("BOTTOM", 0, 12)
-	frame.refresh:SetText("Refresh")
 	frame.refresh:SetScript("OnClick", function()
 		HR.Comm.RequestSummaries()
 	end)
@@ -259,13 +245,12 @@ end
 
 function Leaderboard.Refresh()
 	if not frame then return end
-	if activeView == VIEW_MINE then
-		frame.toggleAll:Enable()
-		frame.toggleMine:Disable()
+	local personal = (activeView == VIEW_MINE)
+	frame.toggleAll:SetActive(not personal)
+	frame.toggleMine:SetActive(personal)
+	if personal then
 		renderPersonal()
 	else
-		frame.toggleAll:Disable()
-		frame.toggleMine:Enable()
 		renderOverall()
 	end
 end

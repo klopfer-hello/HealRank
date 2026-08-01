@@ -16,6 +16,7 @@ Libs\AceConfig-3.0\AceConfig-3.0.xml
 
 HealRank.lua
 Data.lua
+Widgets.lua
 Score.lua
 History.lua
 Tracker.lua

@@ -80,14 +80,13 @@ local function createFrame()
 		frame.metricRight[i] = right
 	end
 
-	local close = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
-	close:SetPoint("TOPRIGHT", -14, -14)
+	local close = HR.Widgets.Button(frame, 22, 22, "X")
+	close:SetPoint("TOPRIGHT", -18, -18)
+	close:SetScript("OnClick", function() frame:Hide() end)
 
 	-- hangs below the frame like a tab — the art has no button zone
-	frame.brag = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-	frame.brag:SetSize(110, 22)
+	frame.brag = HR.Widgets.Button(frame, 110, 22, "Post to chat")
 	frame.brag:SetPoint("TOP", frame, "BOTTOM", 0, 4)
-	frame.brag:SetText("Post to chat")
 	frame.brag:SetScript("OnClick", function()
 		HR.History.Brag()
 	end)
