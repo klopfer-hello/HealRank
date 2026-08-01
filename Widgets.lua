@@ -34,6 +34,68 @@ function Widgets.PixelBorder(owner)
 	end
 end
 
+--------------------------------------------------------------------------
+-- Draggable frames that remember where they were put
+--------------------------------------------------------------------------
+
+-- Saved as point/relativePoint plus offset against UIParent, so the
+-- position survives a resolution change as long as it stays on screen.
+function Widgets.SavePosition(frame, key)
+	local point, _, relativePoint, x, y = frame:GetPoint()
+	if not point then return end
+	HR.db.options.framePositions[key] = {
+		point = point,
+		relativePoint = relativePoint or point,
+		x = x or 0,
+		y = y or 0,
+	}
+end
+
+function Widgets.RestorePosition(frame, key, defaultPoint, defaultX, defaultY)
+	local stored = HR.db.options.framePositions[key]
+	frame:ClearAllPoints()
+
+	-- a stored spot from a larger screen can land the frame out of reach;
+	-- fall back to the default rather than hiding it off-screen
+	if stored and stored.point then
+		local maxX, maxY = UIParent:GetWidth(), UIParent:GetHeight()
+		if math.abs(stored.x) <= maxX and math.abs(stored.y) <= maxY then
+			frame:SetPoint(stored.point, UIParent, stored.relativePoint, stored.x, stored.y)
+			return
+		end
+		HR.db.options.framePositions[key] = nil
+	end
+	frame:SetPoint(defaultPoint or "CENTER", UIParent, defaultPoint or "CENTER",
+		defaultX or 0, defaultY or 0)
+end
+
+local movables = {} -- every draggable frame, so a reset can move them live
+
+function Widgets.MakeMovable(frame, key, defaultPoint, defaultX, defaultY)
+	movables[#movables + 1] = {
+		frame = frame, key = key,
+		point = defaultPoint, x = defaultX, y = defaultY,
+	}
+	frame:SetMovable(true)
+	frame:EnableMouse(true)
+	frame:SetClampedToScreen(true)
+	frame:RegisterForDrag("LeftButton")
+	frame:SetScript("OnDragStart", frame.StartMoving)
+	frame:SetScript("OnDragStop", function(self)
+		self:StopMovingOrSizing()
+		Widgets.SavePosition(self, key)
+	end)
+	Widgets.RestorePosition(frame, key, defaultPoint, defaultX, defaultY)
+end
+
+function Widgets.ResetPositions()
+	HR.db.options.framePositions = {}
+	for _, movable in ipairs(movables) do
+		Widgets.RestorePosition(movable.frame, movable.key,
+			movable.point, movable.x, movable.y)
+	end
+end
+
 -- Panel background + border in the addon's palette.
 function Widgets.SkinPanel(frame)
 	local palette = HR.Data.PALETTE

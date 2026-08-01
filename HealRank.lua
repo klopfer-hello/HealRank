@@ -19,6 +19,7 @@ local DEFAULTS = {
 		minCombatTime = 180,       -- ignore runs with less combat than this (seconds)
 		shareResults = true,       -- broadcast summaries to other HealRank users
 		minimap = { hide = false, angle = 200 },
+		framePositions = {},       -- where the user dragged each window
 	},
 	history = {},                  -- array of finished run records
 	leaderboard = {},              -- [playerName] = summary received via comm

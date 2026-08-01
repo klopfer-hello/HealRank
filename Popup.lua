@@ -31,14 +31,8 @@ local frame
 local function createFrame()
 	frame = CreateFrame("Frame", "HealRankPopup", UIParent)
 	frame:SetSize(FRAME_SIZE, FRAME_SIZE)
-	frame:SetPoint("CENTER", 0, 60)
 	frame:SetFrameStrata("DIALOG")
-	frame:SetMovable(true)
-	frame:EnableMouse(true)
-	frame:RegisterForDrag("LeftButton")
-	frame:SetScript("OnDragStart", frame.StartMoving)
-	frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
-	frame:SetClampedToScreen(true)
+	HR.Widgets.MakeMovable(frame, "popup", "CENTER", 0, 60)
 	frame:Hide()
 	table.insert(UISpecialFrames, "HealRankPopup") -- ESC closes it
 

@@ -48,6 +48,10 @@ local COMMANDS = {
 	status = function()
 		HR:Print(HR.Tracker:Status())
 	end,
+	reset = function()
+		HR.Widgets.ResetPositions()
+		HR:Print("Window positions reset.")
+	end,
 	test = function()
 		-- preview the popup with sample data (no history entry is written)
 		HR.Popup.Show(fakeTestEntry())
@@ -64,6 +68,7 @@ local function printHelp()
 		"/healrank status — info about the current run",
 		"/healrank brag — post your average rank to the group chat",
 		"/healrank options — open the options",
+		"/healrank reset — move the windows back to their default spot",
 		"/healrank test — preview the popup with sample data",
 	}
 	for _, line in ipairs(lines) do
