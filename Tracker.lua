@@ -304,6 +304,13 @@ function Tracker:OnCombatEnd(combatObject)
 	-- a fresh gear reading now and then (upgrades looted mid-run)
 	run.ilvl = math.max(run.ilvl or 0, Tracker.AverageItemLevel())
 
+	-- remember having seen this instance as unfinished, so a leftover
+	-- "cleared" flag from an earlier visit cannot end the run early
+	local log = _G.RDTConfig and _G.RDTConfig.raidLog
+	if not (log and log.finalDown and log.zone == GetRealZoneText()) then
+		run.sawInstanceOpen = true
+	end
+
 	-- after a boss died the instance may be cleared — grade on the spot
 	if run.bossKills > 0 and not run.completed then
 		C_Timer.After(COMPLETION_CHECK_DELAY, function()
@@ -322,18 +329,30 @@ end
 -- it the normal leave-the-instance flow applies.
 --------------------------------------------------------------------------
 
-local function instanceIsComplete()
+local function instanceIsComplete(run)
 	local config = _G.RDTConfig
 	local log = config and config.raidLog
 	if not log or not log.finalDown then return false end
 	-- the flag must belong to the instance we are actually in
-	return log.zone == GetRealZoneText()
+	if log.zone ~= GetRealZoneText() then return false end
+	-- ...and to THIS visit: that log is saved state, so a previous clear
+	-- of the same instance leaves the flag set. Only trust it when the
+	-- kill that set it is newer than the start of the current run.
+	local lastKill = log.bosses and log.bosses[#log.bosses]
+	if not lastKill or (lastKill.t or 0) < (run.startedAt or 0) then
+		return false
+	end
+	-- ...and we must have seen the flag unset at some point during this
+	-- run (see OnCombatEnd). Without that the flag may never have been
+	-- cleared from the last visit, and a fresh kill would look like a
+	-- completion. Failing this only falls back to grading on the way out.
+	return run.sawInstanceOpen == true
 end
 
 function Tracker:CheckInstanceComplete()
 	local run = self.run
 	if not run or run.completed then return end
-	if not instanceIsComplete() then return end
+	if not instanceIsComplete(run) then return end
 	run.completed = true
 	HR:Print("Instance cleared — grading now.")
 	self:FinalizeRun()

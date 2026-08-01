@@ -48,6 +48,15 @@ local COMMANDS = {
 	status = function()
 		HR:Print(HR.Tracker:Status())
 	end,
+	undo = function()
+		local removed = HR.History.RemoveLast()
+		if removed then
+			HR:Print("Removed the last run: %s, %d / 100.",
+				HR.History.InstanceLabel(removed), removed.score)
+		else
+			HR:Print("No graded runs to remove.")
+		end
+	end,
 	reset = function()
 		HR.Widgets.ResetPositions()
 		HR:Print("Window positions reset.")
@@ -68,6 +77,7 @@ local function printHelp()
 		"/healrank status — info about the current run",
 		"/healrank brag — post your average rank to the group chat",
 		"/healrank options — open the options",
+		"/healrank undo — delete the last graded run",
 		"/healrank reset — move the windows back to their default spot",
 		"/healrank test — preview the popup with sample data",
 	}

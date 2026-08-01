@@ -88,6 +88,19 @@ function History.GetLast()
 	return history[#history]
 end
 
+-- drops the most recent run (a mis-graded one, for instance) and pushes
+-- the corrected best for that instance out to the other clients
+function History.RemoveLast()
+	local history = HR.db.history
+	local removed = table.remove(history)
+	if not removed then return nil end
+	HR.Comm.BroadcastInstance(removed)
+	if HR.Leaderboard then
+		HR.Leaderboard.RefreshIfShown()
+	end
+	return removed
+end
+
 -- best score ever reached in this exact instance and difficulty
 function History.IsPersonalBest(entry)
 	local key = History.InstanceKey(entry)

@@ -74,6 +74,7 @@ shift-click: options).
 | `/healrank status` | Info about the run in progress |
 | `/healrank brag` | Post your average rank to party/raid chat |
 | `/healrank options` | Open the options panel |
+| `/healrank undo` | Delete the last graded run from your history |
 | `/healrank reset` | Move the windows back to their default spot |
 | `/healrank test` | Preview the popup with sample data |
 
