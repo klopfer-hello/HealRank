@@ -81,6 +81,18 @@ local function onSummary(sender, class, lastScore, lastGrade, lastInstance,
 	if not (lastScore and avgScore and avgDeaths and runs and lastGrade) then
 		return
 	end
+	-- reject impossible values: the scale is 0..100 by construction, so
+	-- anything outside is a tampered or corrupt message — it must never
+	-- reach the leaderboard
+	if lastScore < 0 or lastScore > 100 or avgScore < 0 or avgScore > 100 then
+		return
+	end
+	if avgDeaths < 0 or avgDeaths > 100 or runs < 1 or runs > 100000 then
+		return
+	end
+	if not HR.Data.VALID_GRADES[lastGrade] or not HR.Data.HEALER_CLASSES[class] then
+		return
+	end
 	HR.db.leaderboard[sender] = {
 		class = class,
 		lastScore = lastScore,

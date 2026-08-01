@@ -40,8 +40,8 @@ Holy Paladin.
 
 Just run dungeons and heal. When you leave the instance for good, the
 grade popup appears (corpse runs and quick repair trips don't end a run).
-If the group disbands before the instance is finished, the run is
-discarded — only completed visits are graded.
+If the group disbands, the run is graded when at least one boss died and
+discarded otherwise — pure trash-wipe sessions never count.
 
 The minimap button opens the leaderboard (right-click: last result,
 shift-click: options).

@@ -36,6 +36,7 @@ local function newRun()
 	local name, instanceType, difficultyID, difficultyName,
 		_, _, _, instanceID = GetInstanceInfo()
 	return {
+		version = HR.VERSION,
 		instanceName = name,
 		instanceID = instanceID,
 		instanceType = instanceType,
@@ -71,9 +72,10 @@ function Tracker:CancelFinalizeTimer()
 	end
 end
 
--- finalize = score + save + popup; silent runs (too short, no healing) are
--- discarded without noise
-function Tracker:FinalizeRun()
+-- finalize = score + save + popup; ungradable runs (too short, no healing,
+-- not played as healer) are discarded with a short notice.
+-- silent=true grades without the popup (stale runs finalized at login).
+function Tracker:FinalizeRun(silent)
 	self:CancelFinalizeTimer()
 	local run = self.run
 	if not run then return end
@@ -92,13 +94,26 @@ function Tracker:FinalizeRun()
 		return
 	end
 
+	-- role gate: class alone is not enough — an off-spec (Shadow,
+	-- Enhancement) heals a little but did not act as the healer; grading
+	-- that would put junk into history and onto the leaderboard
+	local top = 0
+	for _, actor in pairs(run.healers) do
+		if actor.total > top then top = actor.total end
+	end
+	if mine.total < top * HR.Data.HEALER_DETECT_THRESHOLD then
+		HR:Print("You were not among the healers in %s — not graded.",
+			run.instanceName or "?")
+		return
+	end
+
 	local result = HR.Score.Compute(run)
 	if not result then return end
 
 	local entry = HR.History.AddEntry(run, result)
 	HR.Comm.BroadcastSummary()
-	if HR.db.options.autoShowPopup then
-		HR.Popup.Show(entry)
+	if not silent and HR.db.options.autoShowPopup then
+		HR.Popup.ShowSafe(entry)
 	else
 		HR:Print("%s finished — grade %s (score %d). /healrank show",
 			run.instanceName or "?", result.grade, result.score)
@@ -116,9 +131,11 @@ end
 
 function Tracker:OnZoneChanged()
 	if inGradableInstance() then
-		local _, _, _, _, _, _, _, instanceID = GetInstanceInfo()
-		if self.run and self.run.instanceID == instanceID then
-			-- back inside (corpse run, summon) — keep going
+		local _, _, difficultyID, _, _, _, _, instanceID = GetInstanceInfo()
+		if self.run and self.run.instanceID == instanceID
+			and self.run.difficultyID == difficultyID then
+			-- back inside (corpse run, summon) — keep going; a difficulty
+			-- switch (Normal -> Heroic) is a NEW run, never a resume
 			self:CancelFinalizeTimer()
 		elseif self.run then
 			-- walked into a different instance: close the old run first
@@ -158,6 +175,12 @@ function Tracker:DiscardRun()
 	self:CancelFinalizeTimer()
 	local run = self.run
 	if not run then return end
+	-- partial clears are real sessions: with at least one boss down the
+	-- run is graded normally instead of thrown away
+	if (run.bossKills or 0) > 0 then
+		self:FinalizeRun()
+		return
+	end
 	self.run = nil
 	HR.db.currentRun = nil
 	HR:Print("Run in %s discarded — the group disbanded before the instance was finished.",
@@ -358,15 +381,35 @@ function Tracker:Init()
 
 	-- resume a run interrupted by /reload or a disconnect
 	local saved = HR.db.currentRun
-	if saved and (time() - (saved.lastUpdate or 0)) <= RESUME_MAX_AGE then
-		self.run = saved
-	else
+	if saved and saved.version ~= HR.VERSION then
+		-- saved by another addon version — the format may not match;
+		-- dropping it beats grading garbage
+		saved = nil
 		HR.db.currentRun = nil
+	end
+	if saved then
+		if (time() - (saved.lastUpdate or 0)) <= RESUME_MAX_AGE then
+			self.run = saved
+		elseif (saved.bossKills or 0) > 0 then
+			-- completed work must not vanish (hearth + logout before the
+			-- grace expired): grade stale runs quietly at login
+			self.run = saved
+			self:FinalizeRun(true)
+		else
+			HR.db.currentRun = nil
+		end
 	end
 
 	local listener = Details:CreateEventListener()
 	listener:RegisterEvent("COMBAT_PLAYER_LEAVE", function()
 		Tracker:OnCombatEnd()
+	end)
+	listener:RegisterEvent("DETAILS_DATA_RESET", function()
+		-- Details restarts its combat numbering after a data reset; stale
+		-- numbers in the dedup table would silently skip new segments
+		if Tracker.run then
+			Tracker.run.processedCombats = {}
+		end
 	end)
 
 	HR:RegisterEvent("PLAYER_ENTERING_WORLD", function()

@@ -141,6 +141,26 @@ function Popup.Show(entry)
 	end
 end
 
+-- the finalize grace can expire mid-fight (mobs on the way out): hold the
+-- popup until the player leaves combat instead of popping it into a pull
+local pendingEntry
+
+HR:RegisterEvent("PLAYER_REGEN_ENABLED", function()
+	if pendingEntry then
+		local entry = pendingEntry
+		pendingEntry = nil
+		Popup.Show(entry)
+	end
+end)
+
+function Popup.ShowSafe(entry)
+	if UnitAffectingCombat("player") then
+		pendingEntry = entry
+		return
+	end
+	Popup.Show(entry)
+end
+
 function Popup.ShowLast()
 	local entry = HR.History.GetLast()
 	if not entry then

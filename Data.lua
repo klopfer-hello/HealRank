@@ -21,6 +21,11 @@ Data.GRADES = {
 	{ key = "E",  minScore = 0,  texture = MEDIA .. "rank_e",  color = { 0.60, 0.60, 0.60 } },
 }
 
+Data.VALID_GRADES = {}
+for _, grade in ipairs(Data.GRADES) do
+	Data.VALID_GRADES[grade.key] = true
+end
+
 function Data.GradeForScore(score)
 	for _, grade in ipairs(Data.GRADES) do
 		if score >= grade.minScore then
