@@ -1,0 +1,27 @@
+{
+	"runtime.version": "Lua 5.1",
+	"diagnostics.globals": [
+		"HealRank",
+		"HealRankDB",
+		"Details",
+		"DETAILS_ATTRIBUTE_HEAL",
+		"LibStub",
+		"UnitBuff",
+		"GetSpellInfo",
+		"GetSpellPowerCost",
+		"GetAverageItemLevel",
+		"GetDetailedItemLevelInfo",
+		"InterfaceOptionsFrame_OpenToCategory",
+		"SLASH_HEALRANK1"
+	],
+	"diagnostics.disable": [
+		"lowercase-global",
+		"missing-parameter",
+		"param-type-mismatch",
+		"cast-local-type",
+		"deprecated"
+	],
+	"workspace.ignoreDir": [
+		"Libs"
+	]
+}

@@ -1,0 +1,185 @@
+-- HealRank -- score engine: turns a finished run's raw numbers into
+-- per-metric scores (0-100), a weighted total and a grade (spec 5).
+-- Metrics that could not be measured (no mana API, class without HoTs)
+-- return nil and their weight is redistributed across the rest.
+local _, HR = ...
+local Score = {}
+HR.Score = Score
+
+local Data
+local Clamp
+
+--------------------------------------------------------------------------
+-- Per-metric scores
+--------------------------------------------------------------------------
+
+-- Heal share (spec 3 #1 + 4): blend of "share vs expected share among the
+-- healers present" and "own HPS vs the iLvl-bracket baseline". The blend
+-- keeps the score fair when there is only one healer (share is always 100%
+-- then) and when gear is far above/below the content.
+local function scoreHealShare(run, result)
+	local mine = run.healers[run.myName]
+	if not mine or mine.total <= 0 or run.combatTime <= 0 then
+		return nil
+	end
+
+	-- who counts as a healer: everyone healing at least a fraction of the top
+	local top = 0
+	for _, actor in pairs(run.healers) do
+		if actor.total > top then
+			top = actor.total
+		end
+	end
+	local healerCount, healerTotal = 0, 0
+	for _, actor in pairs(run.healers) do
+		if actor.total >= top * Data.HEALER_DETECT_THRESHOLD then
+			healerCount = healerCount + 1
+			healerTotal = healerTotal + actor.total
+		end
+	end
+	if healerCount == 0 or healerTotal <= 0 then
+		return nil
+	end
+
+	local share = mine.total / healerTotal
+	local expected = 1 / healerCount
+	local shareRatio = share / expected
+
+	local myHPS = mine.total / run.combatTime
+	local baseline = Data.BaselineHPS(run.ilvl or 0, run.class)
+	local perfRatio = baseline and (myHPS / baseline) or shareRatio
+
+	result.healerCount = healerCount
+	result.share = share
+	result.hps = myHPS
+
+	local ratio = 0.5 * shareRatio + 0.5 * perfRatio
+	return Clamp(ratio, 0, 1) * 100,
+		string.format("%.0f%% of heals, %.0f HPS", share * 100, myHPS)
+end
+
+-- Deaths (spec 3 #3): every group death counts; the penalty per death is
+-- scaled by group size so a 25-man wipe night is not judged like a 5-man.
+local function scoreDeaths(run)
+	local size = math.max(run.groupSize or 5, 1)
+	local penalty = Clamp(Data.DEATH_PENALTY_BASE / size,
+		Data.DEATH_PENALTY_MIN, Data.DEATH_PENALTY_MAX)
+	local score = math.max(0, 100 - (run.deaths or 0) * penalty)
+	return score, string.format("%d death%s", run.deaths or 0, (run.deaths or 0) == 1 and "" or "s")
+end
+
+-- Overheal (spec 3.1, simplified context model for v1): a free allowance
+-- covers pre-hotting and downtime top-offs; above it the score falls
+-- linearly and reaches 0 at OVERHEAL_ZERO.
+local function scoreOverheal(run)
+	local mine = run.healers[run.myName]
+	if not mine or (mine.total + mine.overheal) <= 0 then
+		return nil
+	end
+	local oh = mine.overheal / (mine.total + mine.overheal)
+	local score
+	if oh <= Data.OVERHEAL_FREE then
+		score = 100
+	else
+		score = Clamp((Data.OVERHEAL_ZERO - oh) / (Data.OVERHEAL_ZERO - Data.OVERHEAL_FREE), 0, 1) * 100
+	end
+	return score, string.format("%.0f%% overheal", oh * 100)
+end
+
+-- Mana efficiency (spec 3 #4): healing per mana point vs class baseline.
+local function scoreMana(run)
+	local mine = run.healers[run.myName]
+	if not mine or not run.manaSpent or run.manaSpent <= 0 then
+		return nil
+	end
+	local hpm = mine.total / run.manaSpent
+	local baseline = Data.BASELINE_HPM[run.class]
+	if not baseline then
+		return nil
+	end
+	return Clamp(hpm / baseline, 0, 1) * 100, string.format("%.1f healing per mana", hpm)
+end
+
+-- HoT/shield uptime (spec 3 #5): share of combat time with at least one
+-- tracked own effect running on somebody, vs a per-class target.
+local function scoreUptime(run)
+	local target = Data.UPTIME_TARGET[run.class] or 0
+	if target <= 0 or run.combatTime <= 0 then
+		return nil
+	end
+	local uptime = (run.hotActiveTime or 0) / run.combatTime
+	return Clamp(uptime / target, 0, 1) * 100, string.format("%.0f%% uptime", uptime * 100)
+end
+
+--------------------------------------------------------------------------
+-- Total
+--------------------------------------------------------------------------
+
+-- Bonus/malus layer (spec 5.2): best healer of the run gets a small boost,
+-- the last one a small dent — only when several healers were present.
+local function relativeBonus(run, result)
+	if not result.healerCount or result.healerCount < 2 then
+		return 0
+	end
+	local mine = run.healers[run.myName]
+	local top, isTop, isBottom = 0, true, true
+	for _, actor in pairs(run.healers) do
+		if actor.total > top then top = actor.total end
+	end
+	for name, actor in pairs(run.healers) do
+		if actor.total >= top * Data.HEALER_DETECT_THRESHOLD and name ~= run.myName then
+			if actor.total > mine.total then isTop = false end
+			if actor.total < mine.total then isBottom = false end
+		end
+	end
+	if isTop and not isBottom then return Data.RELATIVE_BONUS end
+	if isBottom and not isTop then return -Data.RELATIVE_BONUS end
+	return 0
+end
+
+local SCORERS = {
+	healShare = scoreHealShare,
+	deaths = scoreDeaths,
+	overheal = scoreOverheal,
+	mana = scoreMana,
+	uptime = scoreUptime,
+}
+
+-- Computes the final result for a finished run.
+-- Returns nil if there is not enough data to grade anything.
+function Score.Compute(run)
+	Data = HR.Data
+	Clamp = HR.Clamp
+
+	local result = { metrics = {} }
+	local weights = HR.db.options.weights
+	local weightedSum, weightTotal = 0, 0
+
+	for _, key in ipairs(Data.METRIC_ORDER) do
+		local metricScore, detail = SCORERS[key](run, result)
+		if metricScore ~= nil then
+			local weight = weights[key] or 0
+			weightedSum = weightedSum + metricScore * weight
+			weightTotal = weightTotal + weight
+			result.metrics[#result.metrics + 1] = {
+				key = key,
+				label = Data.METRIC_LABELS[key],
+				score = HR.Round(metricScore),
+				weight = weight,
+				detail = detail,
+			}
+		end
+	end
+
+	if weightTotal <= 0 then
+		return nil
+	end
+
+	local total = weightedSum / weightTotal
+	result.bonus = relativeBonus(run, result)
+	total = Clamp(total + result.bonus, 0, 100)
+
+	result.score = HR.Round(total)
+	result.grade = Data.GradeForScore(result.score).key
+	return result
+end

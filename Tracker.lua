@@ -1,0 +1,332 @@
+-- HealRank -- run tracking: instance lifecycle, Details! segment
+-- accumulation, own mana spending and HoT uptime sampling.
+--
+-- A "run" spans one visit to one instance. It survives corpse runs and
+-- /reload; it is finalized when the player stays outside the instance
+-- longer than the grace period, enters a different instance, or forces it
+-- with /healrank end.
+local _, HR = ...
+local Tracker = {}
+HR.Tracker = Tracker
+
+local AURA_SAMPLE_INTERVAL = 0.5
+local MAX_BUFFS_PER_UNIT = 40
+local RESUME_MAX_AGE = 3600 -- seconds an interrupted run stays resumable
+
+-- UnitBuff was removed on some modern clients in favor of C_UnitAuras
+local UnitBuff = UnitBuff or function(unit, index)
+	local aura = C_UnitAuras and C_UnitAuras.GetBuffDataByIndex(unit, index)
+	if aura then
+		return aura.name, aura.icon, aura.applications, aura.dispelName,
+			aura.duration, aura.expirationTime, aura.sourceUnit
+	end
+end
+
+local GetSpellPowerCost = GetSpellPowerCost
+	or (C_Spell and C_Spell.GetSpellPowerCost)
+
+local POWER_MANA = (Enum and Enum.PowerType and Enum.PowerType.Mana) or 0
+
+--------------------------------------------------------------------------
+-- Run lifecycle
+--------------------------------------------------------------------------
+
+local function newRun()
+	local name, instanceType, difficultyID, difficultyName,
+		_, _, _, instanceID = GetInstanceInfo()
+	return {
+		instanceName = name,
+		instanceID = instanceID,
+		instanceType = instanceType,
+		difficulty = difficultyName or "",
+		difficultyID = difficultyID,
+		startedAt = time(),
+		lastUpdate = time(),
+		class = HR.playerClass,
+		myName = HR.playerName,
+		combatTime = 0,
+		deaths = 0,
+		manaSpent = 0,
+		hotActiveTime = 0,
+		groupSize = math.max(GetNumGroupMembers(), 1),
+		bossKills = 0,
+		healers = {},        -- [playerName] = { total, overheal, absorb }
+		processedCombats = {},
+		ilvl = Tracker.AverageItemLevel(),
+	}
+end
+
+function Tracker:StartRun()
+	HR.db.currentRun = newRun()
+	self.run = HR.db.currentRun
+	HR:Print("Run started: %s", self.run.instanceName or "?")
+end
+
+function Tracker:CancelFinalizeTimer()
+	if self.finalizeTimer then
+		self.finalizeTimer:Cancel()
+		self.finalizeTimer = nil
+	end
+end
+
+-- finalize = score + save + popup; silent runs (too short, no healing) are
+-- discarded without noise
+function Tracker:FinalizeRun()
+	self:CancelFinalizeTimer()
+	local run = self.run
+	if not run then return end
+	self.run = nil
+	HR.db.currentRun = nil
+
+	if not HR.isHealerClass then return end
+	if run.combatTime < (HR.db.options.minCombatTime or 0) then
+		HR:Print("Run in %s was too short to grade (%.0fs of combat).",
+			run.instanceName or "?", run.combatTime)
+		return
+	end
+	local mine = run.healers[run.myName]
+	if not mine or mine.total <= 0 then
+		HR:Print("No healing recorded in %s — nothing to grade.", run.instanceName or "?")
+		return
+	end
+
+	local result = HR.Score.Compute(run)
+	if not result then return end
+
+	local entry = HR.History.AddEntry(run, result)
+	if HR.db.options.autoShowPopup then
+		HR.Popup.Show(entry)
+	else
+		HR:Print("%s finished — grade %s (score %d). /healrank show",
+			run.instanceName or "?", result.grade, result.score)
+	end
+end
+
+--------------------------------------------------------------------------
+-- Zone handling
+--------------------------------------------------------------------------
+
+local function inGradableInstance()
+	local inInstance, instanceType = IsInInstance()
+	return inInstance and (instanceType == "party" or instanceType == "raid")
+end
+
+function Tracker:OnZoneChanged()
+	if inGradableInstance() then
+		local _, _, _, _, _, _, _, instanceID = GetInstanceInfo()
+		if self.run and self.run.instanceID == instanceID then
+			-- back inside (corpse run, summon) — keep going
+			self:CancelFinalizeTimer()
+		elseif self.run then
+			-- walked into a different instance: close the old run first
+			self:FinalizeRun()
+			self:StartRun()
+		else
+			self:StartRun()
+		end
+		self:StartSampling()
+	else
+		self:StopSampling()
+		if self.run and not self.finalizeTimer then
+			local grace = HR.db.options.graceSeconds or 120
+			self.finalizeTimer = C_Timer.NewTimer(grace, function()
+				Tracker.finalizeTimer = nil
+				Tracker:FinalizeRun()
+			end)
+		end
+	end
+end
+
+--------------------------------------------------------------------------
+-- Details! segment accumulation
+--------------------------------------------------------------------------
+
+-- Called on Details' COMBAT_PLAYER_LEAVE: fold the just-closed segment into
+-- the run. Segments are identified by combat number so nothing is counted
+-- twice (Details can re-fire events around segment cleanup).
+function Tracker:OnCombatEnd()
+	local run = self.run
+	if not run or not inGradableInstance() then return end
+
+	local combat = Details:GetCombat(0)
+	if not combat then return end
+
+	local combatNumber = combat:GetCombatNumber()
+	if run.processedCombats[combatNumber] then return end
+	run.processedCombats[combatNumber] = true
+
+	run.combatTime = run.combatTime + (combat:GetCombatTime() or 0)
+	run.deaths = run.deaths + #(combat:GetDeaths() or {})
+	if combat.is_boss and combat.is_boss.killed then
+		run.bossKills = run.bossKills + 1
+	end
+	run.groupSize = math.max(run.groupSize, GetNumGroupMembers(), 1)
+	run.lastUpdate = time()
+
+	local healContainer = combat:GetContainer(DETAILS_ATTRIBUTE_HEAL)
+	if healContainer then
+		for _, actor in healContainer:ListActors() do
+			-- group players only; pets report through their owner
+			if actor.grupo and not actor.owner then
+				local name = (actor.Name and actor:Name()) or actor.nome
+				local entry = run.healers[name]
+				if not entry then
+					entry = { total = 0, overheal = 0, absorb = 0 }
+					run.healers[name] = entry
+				end
+				entry.total = entry.total + (actor.total or 0)
+				entry.overheal = entry.overheal + (actor.totalover or 0)
+				entry.absorb = entry.absorb + (actor.totalabsorb or 0)
+			end
+		end
+	end
+
+	-- a fresh gear reading now and then (upgrades looted mid-run)
+	run.ilvl = math.max(run.ilvl or 0, Tracker.AverageItemLevel())
+end
+
+--------------------------------------------------------------------------
+-- Mana spending (own casts only)
+--------------------------------------------------------------------------
+
+function Tracker:OnSpellcastSucceeded(spellID)
+	local run = self.run
+	if not run or not spellID or not GetSpellPowerCost then return end
+	if not UnitAffectingCombat("player") then return end
+
+	local costs = GetSpellPowerCost(spellID)
+	if type(costs) ~= "table" then return end
+	for _, cost in ipairs(costs) do
+		if (cost.type == POWER_MANA or cost.name == "MANA") and cost.cost then
+			run.manaSpent = run.manaSpent + cost.cost
+		end
+	end
+end
+
+--------------------------------------------------------------------------
+-- HoT uptime sampling
+--------------------------------------------------------------------------
+
+-- Every half second of own combat time, check whether at least one tracked
+-- own HoT/shield is running on any group member. Aura scanning (instead of
+-- combat-log parsing) is immune to combat-log range limits.
+local function anyTrackedHotActive()
+	local tracked = Tracker.trackedHots
+	local function unitHasTrackedHot(unit)
+		if not UnitExists(unit) then return false end
+		for i = 1, MAX_BUFFS_PER_UNIT do
+			local name, _, _, _, _, _, source = UnitBuff(unit, i)
+			if not name then break end
+			if source == "player" and tracked[name] then
+				return true
+			end
+		end
+		return false
+	end
+
+	if IsInRaid() then
+		for i = 1, GetNumGroupMembers() do
+			if unitHasTrackedHot("raid" .. i) then return true end
+		end
+	else
+		if unitHasTrackedHot("player") then return true end
+		for i = 1, 4 do
+			if unitHasTrackedHot("party" .. i) then return true end
+		end
+	end
+	return false
+end
+
+function Tracker:StartSampling()
+	if self.sampler or not next(self.trackedHots) then return end
+	self.sampler = C_Timer.NewTicker(AURA_SAMPLE_INTERVAL, function()
+		local run = Tracker.run
+		if run and UnitAffectingCombat("player") and anyTrackedHotActive() then
+			run.hotActiveTime = run.hotActiveTime + AURA_SAMPLE_INTERVAL
+		end
+	end)
+end
+
+function Tracker:StopSampling()
+	if self.sampler then
+		self.sampler:Cancel()
+		self.sampler = nil
+	end
+end
+
+--------------------------------------------------------------------------
+-- Item level
+--------------------------------------------------------------------------
+
+local ILVL_SLOTS = { 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18 }
+
+function Tracker.AverageItemLevel()
+	if GetAverageItemLevel then
+		local _, equipped = GetAverageItemLevel()
+		if equipped and equipped > 0 then
+			return math.floor(equipped + 0.5)
+		end
+	end
+	local total, count = 0, 0
+	for _, slot in ipairs(ILVL_SLOTS) do
+		local link = GetInventoryItemLink("player", slot)
+		if link then
+			local ilvl
+			if GetDetailedItemLevelInfo then
+				ilvl = GetDetailedItemLevelInfo(link)
+			end
+			if not ilvl or ilvl == 0 then
+				ilvl = select(4, GetItemInfo(link))
+			end
+			if ilvl and ilvl > 0 then
+				total = total + ilvl
+				count = count + 1
+			end
+		end
+	end
+	if count == 0 then return 0 end
+	return math.floor(total / count + 0.5)
+end
+
+--------------------------------------------------------------------------
+-- Init
+--------------------------------------------------------------------------
+
+function Tracker:Init()
+	self.trackedHots = HR.Data.GetTrackedHotNames(HR.playerClass)
+
+	-- resume a run interrupted by /reload or a disconnect
+	local saved = HR.db.currentRun
+	if saved and (time() - (saved.lastUpdate or 0)) <= RESUME_MAX_AGE then
+		self.run = saved
+	else
+		HR.db.currentRun = nil
+	end
+
+	local listener = Details:CreateEventListener()
+	listener:RegisterEvent("COMBAT_PLAYER_LEAVE", function()
+		Tracker:OnCombatEnd()
+	end)
+
+	HR:RegisterEvent("PLAYER_ENTERING_WORLD", function()
+		Tracker:OnZoneChanged()
+	end)
+	HR:RegisterEvent("ZONE_CHANGED_NEW_AREA", function()
+		Tracker:OnZoneChanged()
+	end)
+	HR:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player", function(_, _, _, spellID)
+		Tracker:OnSpellcastSucceeded(spellID)
+	end)
+end
+
+function Tracker:Status()
+	local run = self.run
+	if not run then
+		return "No active run."
+	end
+	local mine = run.healers[run.myName] or { total = 0, overheal = 0 }
+	return string.format(
+		"%s (%s) — combat %.0fs, deaths %d, bosses %d, my healing %s, mana %d, ilvl %d",
+		run.instanceName or "?", run.difficulty or "?", run.combatTime, run.deaths,
+		run.bossKills, HR.History.FormatNumber(mine.total), run.manaSpent, run.ilvl or 0)
+end

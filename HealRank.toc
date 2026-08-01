@@ -1,0 +1,23 @@
+## Interface: 20506
+## Title: HealRank
+## Notes: Grades your healing performance after each dungeon or raid — hunt for that S rank!
+## Author: Klopfer-Hello
+## Version: 0.1.0
+## RequiredDeps: Details
+## DefaultState: enabled
+## SavedVariablesPerCharacter: HealRankDB
+## IconTexture: Interface/AddOns/HealRank/Media/icon_healrank
+
+Libs\LibStub\LibStub.lua
+Libs\CallbackHandler-1.0\CallbackHandler-1.0.lua
+Libs\AceGUI-3.0\AceGUI-3.0.xml
+Libs\AceConfig-3.0\AceConfig-3.0.xml
+
+HealRank.lua
+Data.lua
+Score.lua
+History.lua
+Tracker.lua
+Popup.lua
+Options.lua
+Commands.lua
