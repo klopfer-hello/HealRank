@@ -156,21 +156,6 @@ local function gradeColored(score, grade)
 		color[1] * 255, color[2] * 255, color[3] * 255, grade)
 end
 
-function History.PrintHighscores()
-	local stats = History.GetInstanceStats()
-	if #stats == 0 then
-		HR:Print("No graded runs yet.")
-		return
-	end
-	HR:Print("Your best per instance:")
-	for _, s in ipairs(stats) do
-		DEFAULT_CHAT_FRAME:AddMessage(string.format(
-			"  %s — best %s (%d) — %d run%s — %.1f deaths/run",
-			s.label, gradeColored(s.best, s.bestGrade), s.best,
-			s.runs, s.runs == 1 and "" or "s", s.avgDeaths))
-	end
-end
-
 function History.PrintRecent(limit)
 	local history = HR.db.history
 	if #history == 0 then

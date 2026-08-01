@@ -1,25 +1,27 @@
--- HealRank -- leaderboard (spec 9): a highscore table per instance and
--- difficulty. Pick an instance at the top; the rows are every known
--- HealRank user's best score there, own entry computed live from the
--- local history, everyone else's received via Comm.
+-- HealRank -- the highscore window: one row per instance, one toggle.
+--   Best overall:  the best score anyone reached there (holder shown)
+--   Personal best: your own best, runs and deaths per run
+-- Scores are always per instance AND difficulty — see History.InstanceKey.
 local _, HR = ...
 local Leaderboard = {}
 HR.Leaderboard = Leaderboard
 
-local MAX_ROWS = 14
+local MAX_ROWS = 16
 local ROW_HEIGHT = 18
 local WIDTH = 520
-local HEADER_Y = -78
-local FIRST_ROW_Y = -96
+local HEADER_Y = -76
+local FIRST_ROW_Y = -94
 
--- column x offsets (left edge; score columns are right-aligned)
-local COL_NAME = 16
-local COL_BEST = 250
-local COL_RUNS = 360
-local COL_DEATHS = 450
+-- column x offsets (left edge; the right three are right-aligned)
+local COL_1 = 16
+local COL_2 = 250
+local COL_3 = 370
+local COL_4 = 452
+
+local VIEW_ALL, VIEW_MINE = "all", "mine"
 
 local frame
-local selectedKey
+local activeView = VIEW_ALL
 
 local function gradeColorCode(score)
 	local color = HR.Data.GradeForScore(score).color
@@ -34,94 +36,59 @@ local function classColorCode(classToken)
 	return "|cffffffff"
 end
 
+local function gradeText(score)
+	return string.format("%s%s (%d)|r", gradeColorCode(score),
+		HR.Data.GradeForScore(score).key, score)
+end
+
 --------------------------------------------------------------------------
 -- Data
 --------------------------------------------------------------------------
 
--- every instance anyone has a score for, own history first
-local function collectInstances()
-	local labels, order = {}, {}
-	local function add(key, label)
-		if not labels[key] then
-			labels[key] = label
-			order[#order + 1] = { key = key, label = label }
+-- one row per instance: the best score anyone reached and who holds it
+local function collectOverall()
+	local byKey, rows = {}, {}
+	local function consider(key, label, score, holder, class)
+		local row = byKey[key]
+		if not row then
+			row = { key = key, label = label, best = score, holder = holder, class = class }
+			byKey[key] = row
+			rows[#rows + 1] = row
+		elseif score > row.best
+			or (score == row.best and holder < row.holder) then -- stable on ties
+			row.best, row.holder, row.class = score, holder, class
 		end
 	end
-	for _, stats in ipairs(HR.History.GetInstanceStats()) do
-		add(stats.key, stats.label)
-	end
-	for _, record in pairs(HR.db.leaderboard) do
-		for key, instance in pairs(record.instances or {}) do
-			add(key, instance.label)
-		end
-	end
-	table.sort(order, function(a, b) return a.label < b.label end)
-	return order
-end
 
-local function collectRows(key)
-	local rows = {}
-	local mine = key and HR.History.GetStatsForKey(key)
-	if mine then
-		rows[#rows + 1] = {
-			name = HR.playerName, class = HR.playerClass,
-			best = mine.best, runs = mine.runs, avgDeaths = mine.avgDeaths,
-			isMe = true,
-		}
+	for _, stats in ipairs(HR.History.GetInstanceStats()) do
+		consider(stats.key, stats.label, stats.best, HR.playerName, HR.playerClass)
 	end
 	for name, record in pairs(HR.db.leaderboard) do
-		local instance = record.instances and record.instances[key]
-		if instance and name ~= HR.playerName then
-			rows[#rows + 1] = {
-				name = name, class = record.class,
-				best = instance.best, runs = instance.runs,
-				avgDeaths = instance.avgDeaths,
-			}
+		for key, instance in pairs(record.instances or {}) do
+			consider(key, instance.label, instance.best, name, record.class)
 		end
 	end
+
 	table.sort(rows, function(a, b)
 		if a.best ~= b.best then return a.best > b.best end
-		return a.name < b.name -- stable order for equal scores
+		return a.label < b.label
 	end)
 	return rows
 end
 
--- default view: the instance played most recently
-local function defaultKey()
-	local last = HR.History.GetLast()
-	if last then
-		return HR.History.InstanceKey(last)
-	end
-	local instances = collectInstances()
-	return instances[1] and instances[1].key
+-- one row per instance you have run yourself
+local function collectPersonal()
+	local rows = HR.History.GetInstanceStats()
+	table.sort(rows, function(a, b)
+		if a.best ~= b.best then return a.best > b.best end
+		return a.label < b.label
+	end)
+	return rows
 end
 
 --------------------------------------------------------------------------
 -- Frame
 --------------------------------------------------------------------------
-
-local function labelForKey(key)
-	for _, instance in ipairs(collectInstances()) do
-		if instance.key == key then return instance.label end
-	end
-	return "No instance"
-end
-
-local function initDropDown(dropDown)
-	UIDropDownMenu_Initialize(dropDown, function()
-		for _, instance in ipairs(collectInstances()) do
-			local info = UIDropDownMenu_CreateInfo()
-			info.text = instance.label
-			info.checked = (instance.key == selectedKey)
-			info.func = function()
-				selectedKey = instance.key
-				UIDropDownMenu_SetText(dropDown, instance.label)
-				Leaderboard.Refresh()
-			end
-			UIDropDownMenu_AddButton(info)
-		end
-	end)
-end
 
 local function createFrame()
 	local template = BackdropTemplateMixin and "BackdropTemplate" or nil
@@ -156,86 +123,150 @@ local function createFrame()
 	local close = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
 	close:SetPoint("TOPRIGHT", -4, -4)
 
-	frame.dropDown = CreateFrame("Frame", "HealRankLeaderboardDropDown", frame,
-		"UIDropDownMenuTemplate")
-	frame.dropDown:SetPoint("TOPLEFT", -6, -38)
-	UIDropDownMenu_SetWidth(frame.dropDown, 240)
-	initDropDown(frame.dropDown)
+	-- view toggle: the active one is the disabled (pressed-looking) button
+	local function makeToggle(text, view, x)
+		local button = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+		button:SetSize(130, 22)
+		button:SetPoint("TOPLEFT", x, -42)
+		button:SetText(text)
+		button:SetScript("OnClick", function()
+			activeView = view
+			Leaderboard.Refresh()
+		end)
+		return button
+	end
+	frame.toggleAll = makeToggle("Best overall", VIEW_ALL, 16)
+	frame.toggleMine = makeToggle("Personal best", VIEW_MINE, 150)
 
-	local function header(text, x, justify)
-		local fs = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+	local function cell(x, y, justify, fontObject)
+		local fs = frame:CreateFontString(nil, "OVERLAY", fontObject)
 		if justify == "RIGHT" then
-			fs:SetPoint("TOPRIGHT", -(WIDTH - x), HEADER_Y)
+			fs:SetPoint("TOPRIGHT", -(WIDTH - x), y)
 			fs:SetJustifyH("RIGHT")
 		else
-			fs:SetPoint("TOPLEFT", x, HEADER_Y)
+			fs:SetPoint("TOPLEFT", x, y)
 			fs:SetJustifyH("LEFT")
 		end
-		fs:SetText(text)
 		return fs
 	end
-	header("Healer", COL_NAME)
-	header("Best", COL_BEST + 60, "RIGHT")
-	header("Runs", COL_RUNS + 50, "RIGHT")
-	header("Deaths/run", COL_DEATHS + 60, "RIGHT")
+
+	-- headers are relabelled per view; both use the same four columns
+	frame.headers = {
+		cell(COL_1, HEADER_Y, "LEFT", "GameFontNormalSmall"),
+		cell(COL_2 + 60, HEADER_Y, "RIGHT", "GameFontNormalSmall"),
+		cell(COL_3 + 60, HEADER_Y, "RIGHT", "GameFontNormalSmall"),
+		cell(COL_4 + 60, HEADER_Y, "RIGHT", "GameFontNormalSmall"),
+	}
 
 	frame.rows = {}
 	for i = 1, MAX_ROWS do
 		local y = FIRST_ROW_Y - (i - 1) * ROW_HEIGHT
-		local row = {}
-		local function cell(x, justify)
-			local fs = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-			if justify == "RIGHT" then
-				fs:SetPoint("TOPRIGHT", -(WIDTH - x), y)
-				fs:SetJustifyH("RIGHT")
-			else
-				fs:SetPoint("TOPLEFT", x, y)
-				fs:SetJustifyH("LEFT")
-			end
-			return fs
-		end
-		row.name = cell(COL_NAME)
-		row.best = cell(COL_BEST + 60, "RIGHT")
-		row.runs = cell(COL_RUNS + 50, "RIGHT")
-		row.deaths = cell(COL_DEATHS + 60, "RIGHT")
-		frame.rows[i] = row
+		frame.rows[i] = {
+			cell(COL_1, y, "LEFT", "GameFontHighlightSmall"),
+			cell(COL_2 + 60, y, "RIGHT", "GameFontHighlightSmall"),
+			cell(COL_3 + 60, y, "RIGHT", "GameFontHighlightSmall"),
+			cell(COL_4 + 60, y, "RIGHT", "GameFontHighlightSmall"),
+		}
 	end
 
 	frame.empty = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 	frame.empty:SetPoint("TOP", 0, FIRST_ROW_Y - 20)
-	frame.empty:SetText("No scores for this instance yet.")
 
-	local refresh = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-	refresh:SetSize(90, 22)
-	refresh:SetPoint("BOTTOM", 0, 12)
-	refresh:SetText("Refresh")
-	refresh:SetScript("OnClick", function()
+	frame.more = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+	frame.more:SetPoint("BOTTOM", 0, 40)
+
+	frame.refresh = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+	frame.refresh:SetSize(90, 22)
+	frame.refresh:SetPoint("BOTTOM", 0, 12)
+	frame.refresh:SetText("Refresh")
+	frame.refresh:SetScript("OnClick", function()
 		HR.Comm.RequestSummaries()
 	end)
 end
 
-function Leaderboard.Refresh()
-	if not frame then return end
-	local rows = collectRows(selectedKey)
+--------------------------------------------------------------------------
+-- Rendering
+--------------------------------------------------------------------------
+
+local function setRow(index, a, b, c, d)
+	local row = frame.rows[index]
+	row[1]:SetText(a or "")
+	row[2]:SetText(b or "")
+	row[3]:SetText(c or "")
+	row[4]:SetText(d or "")
+end
+
+local function setHeaders(a, b, c, d)
+	frame.headers[1]:SetText(a)
+	frame.headers[2]:SetText(b)
+	frame.headers[3]:SetText(c)
+	frame.headers[4]:SetText(d)
+end
+
+-- never silently truncate: say how many instances are not on screen
+local function setOverflowNote(total)
+	if total > MAX_ROWS then
+		frame.more:SetText(string.format("... and %d more instance%s",
+			total - MAX_ROWS, (total - MAX_ROWS) == 1 and "" or "s"))
+	else
+		frame.more:SetText("")
+	end
+end
+
+local function renderOverall()
+	setHeaders("Instance", "Best", "Held by", "")
+	local rows = collectOverall()
+	frame.empty:SetText("No scores yet — finish a run, or wait for guild members' scores.")
 	frame.empty:SetShown(#rows == 0)
+	setOverflowNote(#rows)
 
 	for i = 1, MAX_ROWS do
-		local row = frame.rows[i]
 		local e = rows[i]
 		if e then
-			local marker = e.isMe and " (you)" or ""
-			row.name:SetText(string.format("%d. %s%s%s|r",
-				i, classColorCode(e.class), e.name, marker))
-			row.best:SetText(string.format("%s%s (%d)|r",
-				gradeColorCode(e.best), HR.Data.GradeForScore(e.best).key, e.best))
-			row.runs:SetText(tostring(e.runs or 0))
-			row.deaths:SetText(string.format("%.1f", e.avgDeaths or 0))
+			local isMe = (e.holder == HR.playerName)
+			setRow(i,
+				e.label,
+				gradeText(e.best),
+				string.format("%s%s|r", classColorCode(e.class), e.holder)
+					.. (isMe and " |cffffd200(you)|r" or ""),
+				"")
 		else
-			row.name:SetText("")
-			row.best:SetText("")
-			row.runs:SetText("")
-			row.deaths:SetText("")
+			setRow(i)
 		end
+	end
+end
+
+local function renderPersonal()
+	setHeaders("Instance", "My best", "Runs", "Deaths/run")
+	local rows = collectPersonal()
+	frame.empty:SetText("You have no graded runs yet.")
+	frame.empty:SetShown(#rows == 0)
+	setOverflowNote(#rows)
+
+	for i = 1, MAX_ROWS do
+		local e = rows[i]
+		if e then
+			setRow(i,
+				e.label,
+				gradeText(e.best),
+				tostring(e.runs),
+				string.format("%.1f", e.avgDeaths))
+		else
+			setRow(i)
+		end
+	end
+end
+
+function Leaderboard.Refresh()
+	if not frame then return end
+	if activeView == VIEW_MINE then
+		frame.toggleAll:Enable()
+		frame.toggleMine:Disable()
+		renderPersonal()
+	else
+		frame.toggleAll:Disable()
+		frame.toggleMine:Enable()
+		renderOverall()
 	end
 end
 
@@ -243,25 +274,24 @@ end
 -- Public
 --------------------------------------------------------------------------
 
-function Leaderboard.Toggle()
+local function show(view)
 	if not frame then createFrame() end
-	if frame:IsShown() then
+	if frame:IsShown() and activeView == view then
 		frame:Hide()
 		return
 	end
-	-- keep the previous pick as long as it still exists; it may be an
-	-- instance only other players have scores for
-	local known = false
-	for _, instance in ipairs(collectInstances()) do
-		if instance.key == selectedKey then known = true break end
-	end
-	if not known then
-		selectedKey = defaultKey()
-	end
-	UIDropDownMenu_SetText(frame.dropDown, labelForKey(selectedKey))
+	activeView = view
 	Leaderboard.Refresh()
 	frame:Show()
 	HR.Comm.RequestSummaries() -- answers re-render as they come in
+end
+
+function Leaderboard.Toggle()
+	show(activeView)
+end
+
+function Leaderboard.ShowPersonal()
+	show(VIEW_MINE)
 end
 
 function Leaderboard.RefreshIfShown()

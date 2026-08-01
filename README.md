@@ -53,9 +53,9 @@ shift-click: options).
 | Command | Effect |
 |---|---|
 | `/healrank show` | Reopen the last result popup |
-| `/healrank board` | Open the highscores per instance |
-| `/healrank history` | Your best score per instance |
-| `/healrank log` | List your last 10 graded runs |
+| `/healrank board` | Open the highscore window |
+| `/healrank history` | Open it on your personal bests |
+| `/healrank log` | List your last 10 graded runs in chat |
 | `/healrank status` | Info about the run in progress |
 | `/healrank brag` | Post your average rank to party/raid chat |
 | `/healrank options` | Open the options panel |
@@ -65,9 +65,11 @@ shift-click: options).
 
 Scores are ranked **per instance and difficulty** — a heroic Slave Pens
 run competes with other heroic Slave Pens runs, not with your Karazhan
-night. `/healrank history` lists your personal best for each instance,
-and the leaderboard (`/healrank board` or the minimap button) shows the
-best score everyone has reached there; pick the instance at the top.
+night. The highscore window (minimap button or `/healrank board`) lists
+one row per instance and toggles between two views:
+
+- **Best overall** — the best score anyone reached there, and who holds it
+- **Personal best** — your own best, runs and deaths per run
 
 HealRank users in your guild and group exchange these highscores
 addon-to-addon (never in visible chat). Sharing can be turned off in
