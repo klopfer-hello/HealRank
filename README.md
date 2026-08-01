@@ -38,8 +38,10 @@ Holy Paladin.
 
 ## Usage
 
-Just run dungeons and heal. When you leave the instance (or finish with
-`/healrank end`), the grade popup appears.
+Just run dungeons and heal. When you leave the instance for good, the
+grade popup appears (corpse runs and quick repair trips don't end a run).
+If the group disbands before the instance is finished, the run is
+discarded — only completed visits are graded.
 
 The minimap button opens the leaderboard (right-click: last result,
 shift-click: options).
@@ -50,7 +52,6 @@ shift-click: options).
 | `/healrank board` | Open the leaderboard |
 | `/healrank history` | List your last 10 graded runs |
 | `/healrank status` | Info about the run in progress |
-| `/healrank end` | Finalize and grade the current run now |
 | `/healrank brag` | Post your average rank to party/raid chat |
 | `/healrank options` | Open the options panel |
 | `/healrank test` | Preview the popup with sample data |

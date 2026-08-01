@@ -45,13 +45,6 @@ local COMMANDS = {
 	status = function()
 		HR:Print(HR.Tracker:Status())
 	end,
-	["end"] = function()
-		if HR.Tracker.run then
-			HR.Tracker:FinalizeRun()
-		else
-			HR:Print("No active run.")
-		end
-	end,
 	test = function()
 		-- preview the popup with sample data (no history entry is written)
 		HR.Popup.Show(fakeTestEntry())
@@ -65,7 +58,6 @@ local function printHelp()
 		"/healrank board — open the leaderboard",
 		"/healrank history — list the last 10 graded runs",
 		"/healrank status — info about the current run",
-		"/healrank end — finalize the current run now",
 		"/healrank brag — post your average rank to the group chat",
 		"/healrank options — open the options",
 		"/healrank test — preview the popup with sample data",

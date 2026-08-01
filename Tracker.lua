@@ -12,6 +12,7 @@ HR.Tracker = Tracker
 local AURA_SAMPLE_INTERVAL = 0.5
 local MAX_BUFFS_PER_UNIT = 40
 local RESUME_MAX_AGE = 3600 -- seconds an interrupted run stays resumable
+local DISBAND_GRACE = 30 -- short finalize delay once the group is gone
 
 -- UnitBuff was removed on some modern clients in favor of C_UnitAuras
 local UnitBuff = UnitBuff or function(unit, index)
@@ -130,12 +131,58 @@ function Tracker:OnZoneChanged()
 	else
 		self:StopSampling()
 		if self.run and not self.finalizeTimer then
-			local grace = HR.db.options.graceSeconds or 120
-			self.finalizeTimer = C_Timer.NewTimer(grace, function()
-				Tracker.finalizeTimer = nil
-				Tracker:FinalizeRun()
-			end)
+			if self.run.groupGone then
+				-- group already dissolved — the run cannot be completed
+				self:ScheduleFinalize(DISBAND_GRACE, true)
+			else
+				self:ScheduleFinalize(HR.db.options.graceSeconds or 120)
+			end
 		end
+	end
+end
+
+-- discard=true drops the run without grading (no history, no broadcast)
+function Tracker:ScheduleFinalize(delay, discard)
+	self:CancelFinalizeTimer()
+	self.finalizeTimer = C_Timer.NewTimer(delay, function()
+		Tracker.finalizeTimer = nil
+		if discard then
+			Tracker:DiscardRun()
+		else
+			Tracker:FinalizeRun()
+		end
+	end)
+end
+
+function Tracker:DiscardRun()
+	self:CancelFinalizeTimer()
+	local run = self.run
+	if not run then return end
+	self.run = nil
+	HR.db.currentRun = nil
+	HR:Print("Run in %s discarded — the group disbanded before the instance was finished.",
+		run.instanceName or "?")
+end
+
+-- Disband guard: when the group dissolves (or the player leaves it), an
+-- unfinished run can never be completed — its data is dropped, never
+-- graded. The short buffer survives an accidental disband + re-invite
+-- (GROUP_JOINED cancels the drop).
+function Tracker:OnGroupLeft()
+	local run = self.run
+	if not run or IsInGroup() then return end
+	run.groupGone = true
+	self:ScheduleFinalize(DISBAND_GRACE, true)
+end
+
+function Tracker:OnGroupJoined()
+	local run = self.run
+	if not run or not run.groupGone then return end
+	run.groupGone = nil
+	self:CancelFinalizeTimer()
+	if not inGradableInstance() then
+		-- back in a group but still outside: normal corpse-run grace applies
+		self:ScheduleFinalize(HR.db.options.graceSeconds or 120)
 	end
 end
 
@@ -327,6 +374,12 @@ function Tracker:Init()
 	end)
 	HR:RegisterEvent("ZONE_CHANGED_NEW_AREA", function()
 		Tracker:OnZoneChanged()
+	end)
+	HR:RegisterEvent("GROUP_LEFT", function()
+		Tracker:OnGroupLeft()
+	end)
+	HR:RegisterEvent("GROUP_JOINED", function()
+		Tracker:OnGroupJoined()
 	end)
 	HR:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player", function(_, _, _, spellID)
 		Tracker:OnSpellcastSucceeded(spellID)
