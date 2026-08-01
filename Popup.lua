@@ -1,14 +1,30 @@
 -- HealRank -- result popup: the big gamified grade reveal (spec 7).
--- Uses the delivered art: popup_frame as backdrop, one rank plate per grade.
--- Anchor offsets are derived from the 512px frame art (inner plate window
--- and the ruled list area in its lower third).
+--
+-- All anchor offsets are derived from measured pixel positions in the
+-- 512px frame art (see CLAUDE.md): the art is cropped to its border
+-- (10..501), so with FRAME_SIZE=420 an art row maps to frame y via
+-- (artY - ART_CROP_PX) * FRAME_SIZE / ART_VISIBLE_PX. Key art rows:
+-- title bar 22..74, plate window 104..335, divider 356, ruled lines
+-- 396/432/468, bottom accent 489.
 local _, HR = ...
 local Popup = {}
 HR.Popup = Popup
 
 local FRAME_SIZE = 420
-local RANK_SIZE = 155
-local METRIC_LINES = 6
+
+-- crop the "print sheet" registration marks out of the textures
+local FRAME_CROP = 10.5 / 512          -- frame art: border starts at px 10
+local PLATE_CROP_MIN = 22 / 256        -- rank plates: plate spans 22..233
+local PLATE_CROP_MAX = 234 / 256
+
+local TITLE_Y = -24                    -- centered in the 22..74 title bar
+local BEST_Y = -58                     -- gap between gold line (74) and window (104)
+local PLATE_Y = -86                    -- window 104..335 -> 80..278; 185px plate centered
+local PLATE_SIZE = 185
+local SCORE_Y = -279                   -- between window bottom (278) and divider (296)
+local METRIC_X = 80                    -- inset of the metric columns
+local METRIC_ROWS_Y = { -332, -346, -364, -378, -394, -408 } -- 2 rows per ruled gap
+
 local LEVELUP_SOUNDKIT_ID = 888
 
 local frame
@@ -30,34 +46,35 @@ local function createFrame()
 	local bg = frame:CreateTexture(nil, "BACKGROUND")
 	bg:SetAllPoints()
 	bg:SetTexture(HR.Data.POPUP_FRAME_TEXTURE)
+	bg:SetTexCoord(FRAME_CROP, 1 - FRAME_CROP, FRAME_CROP, 1 - FRAME_CROP)
 
 	frame.title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-	frame.title:SetPoint("TOP", 0, -30)
+	frame.title:SetPoint("TOP", 0, TITLE_Y)
 	frame.title:SetText("HealRank")
 
-	-- rank plate sits in the frame art's inner window
-	frame.rank = frame:CreateTexture(nil, "ARTWORK")
-	frame.rank:SetSize(RANK_SIZE, RANK_SIZE)
-	frame.rank:SetPoint("TOP", 0, -98)
-
-	frame.best = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-	frame.best:SetPoint("TOP", frame.rank, "BOTTOM", 0, -2)
+	frame.best = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+	frame.best:SetPoint("TOP", 0, BEST_Y)
 	frame.best:SetTextColor(1, 0.82, 0.2)
 	frame.best:SetText("New personal best!")
 
-	frame.score = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
-	frame.score:SetPoint("TOP", 0, -262)
+	-- rank plate centered in the frame art's inner window
+	frame.rank = frame:CreateTexture(nil, "ARTWORK")
+	frame.rank:SetSize(PLATE_SIZE, PLATE_SIZE)
+	frame.rank:SetPoint("TOP", 0, PLATE_Y)
+	frame.rank:SetTexCoord(PLATE_CROP_MIN, PLATE_CROP_MAX, PLATE_CROP_MIN, PLATE_CROP_MAX)
 
-	-- metric rows on the ruled lines of the lower third
+	frame.score = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+	frame.score:SetPoint("TOP", 0, SCORE_Y)
+
+	-- metric rows in the ruled list area; the ruled lines fall between row pairs
 	frame.metricLeft = {}
 	frame.metricRight = {}
-	for i = 1, METRIC_LINES do
-		local y = -292 - (i - 1) * 17
+	for i, y in ipairs(METRIC_ROWS_Y) do
 		local left = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-		left:SetPoint("TOPLEFT", 76, y)
+		left:SetPoint("TOPLEFT", METRIC_X, y)
 		left:SetJustifyH("LEFT")
 		local right = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-		right:SetPoint("TOPRIGHT", -76, y)
+		right:SetPoint("TOPRIGHT", -METRIC_X, y)
 		right:SetJustifyH("RIGHT")
 		frame.metricLeft[i] = left
 		frame.metricRight[i] = right
@@ -66,9 +83,10 @@ local function createFrame()
 	local close = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
 	close:SetPoint("TOPRIGHT", -14, -14)
 
+	-- hangs below the frame like a tab — the art has no button zone
 	frame.brag = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
 	frame.brag:SetSize(110, 22)
-	frame.brag:SetPoint("BOTTOM", 0, 14)
+	frame.brag:SetPoint("TOP", frame, "BOTTOM", 0, 4)
 	frame.brag:SetText("Post to chat")
 	frame.brag:SetScript("OnClick", function()
 		HR.History.Brag()
@@ -87,28 +105,31 @@ function Popup.Show(entry)
 
 	frame.title:SetText(entry.instance or "HealRank")
 	frame.rank:SetTexture(grade.texture)
-	frame.score:SetText(string.format("Score  %d / 100", entry.score))
+
+	-- the relative bonus/malus vs the other healers rides on the score line
+	local scoreText = string.format("Score  %d / 100", entry.score)
+	if entry.bonus and entry.bonus ~= 0 then
+		scoreText = scoreText .. string.format("  (%+d vs healers)", entry.bonus)
+	end
+	frame.score:SetText(scoreText)
 	frame.score:SetTextColor(r, g, b)
 	frame.best:SetShown(entry.isPersonalBest == true)
 
 	local line = 0
 	for _, metric in ipairs(entry.metrics or {}) do
 		line = line + 1
-		if line > METRIC_LINES then break end
+		if line > #METRIC_ROWS_Y then break end
 		frame.metricLeft[line]:SetText(string.format("%s  (%d%%)", metric.label, metric.weight))
 		frame.metricRight[line]:SetText(string.format("%s — %d", metric.detail or "", metric.score))
 	end
-	if entry.bonus and entry.bonus ~= 0 and line < METRIC_LINES then
-		line = line + 1
-		frame.metricLeft[line]:SetText("Healer comparison")
-		frame.metricRight[line]:SetText(string.format("%+d", entry.bonus))
-	end
-	for i = line + 1, METRIC_LINES do
+	for i = line + 1, #METRIC_ROWS_Y do
 		frame.metricLeft[i]:SetText("")
 		frame.metricRight[i]:SetText("")
 	end
 
-	frame.brag:SetShown(HR.db.options.bragEnabled == true)
+	local bragOn = HR.db.options.bragEnabled == true
+	frame.brag:SetAlpha(bragOn and 1 or 0)
+	frame.brag:SetEnabled(bragOn)
 	frame:Show()
 
 	if grade.key == "S" and HR.db.options.playSound then

@@ -12,14 +12,18 @@
 		"GetAverageItemLevel",
 		"GetDetailedItemLevelInfo",
 		"InterfaceOptionsFrame_OpenToCategory",
-		"SLASH_HEALRANK1"
+		"SLASH_HEALRANK1",
+		"RAID_CLASS_COLORS",
+		"Ambiguate",
+		"GetMinimapShape"
 	],
 	"diagnostics.disable": [
 		"lowercase-global",
 		"missing-parameter",
 		"param-type-mismatch",
 		"cast-local-type",
-		"deprecated"
+		"deprecated",
+		"inject-field"
 	],
 	"workspace.ignoreDir": [
 		"Libs"
