@@ -5,7 +5,7 @@ local function fakeTestEntry()
 	return {
 		instance = "Karazhan (test)",
 		score = 96,
-		grade = "S",
+		grade = HR.Data.GradeForScore(96).key,
 		bonus = 5,
 		dispels = 8,
 		dispelBonus = 4,

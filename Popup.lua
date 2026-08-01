@@ -12,10 +12,9 @@ HR.Popup = Popup
 
 local FRAME_SIZE = 420
 
--- crop the "print sheet" registration marks out of the textures
+-- the frame art carries "print sheet" registration marks; crop them out.
+-- the tier plates are generated full-bleed, so they need no crop.
 local FRAME_CROP = 10.5 / 512          -- frame art: border starts at px 10
-local PLATE_CROP_MIN = 22 / 256        -- rank plates: plate spans 22..233
-local PLATE_CROP_MAX = 234 / 256
 
 local TITLE_Y = -24                    -- centered in the 22..74 title bar
 local BEST_Y = -58                     -- gap between gold line (74) and window (104)
@@ -61,7 +60,6 @@ local function createFrame()
 	frame.rank = frame:CreateTexture(nil, "ARTWORK")
 	frame.rank:SetSize(PLATE_SIZE, PLATE_SIZE)
 	frame.rank:SetPoint("TOP", 0, PLATE_Y)
-	frame.rank:SetTexCoord(PLATE_CROP_MIN, PLATE_CROP_MAX, PLATE_CROP_MIN, PLATE_CROP_MAX)
 
 	frame.score = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
 	frame.score:SetPoint("TOP", 0, SCORE_Y)
@@ -105,21 +103,19 @@ function Popup.Show(entry)
 	frame.title:SetText(HR.History.InstanceLabel(entry))
 	frame.rank:SetTexture(grade.texture)
 
-	-- the relative bonus/malus vs the other healers rides on the score line
-	local scoreText = string.format("Score  %d / 100", entry.score)
-	if entry.bonus and entry.bonus ~= 0 then
-		scoreText = scoreText .. string.format("  (%+d vs healers)", entry.bonus)
-	end
-	frame.score:SetText(scoreText)
+	-- one headline number on the same 0-100 scale as every metric row
+	frame.score:SetText(string.format("%d / 100   ·   %s Rank", entry.score, grade.key))
 	frame.score:SetTextColor(r, g, b)
 	frame.best:SetShown(entry.isPersonalBest == true)
 
+	-- every row on the same 0-100 scale; the weights stay internal
 	local line = 0
 	for _, metric in ipairs(entry.metrics or {}) do
 		line = line + 1
 		if line > #METRIC_ROWS_Y then break end
-		frame.metricLeft[line]:SetText(string.format("%s  (%d%%)", metric.label, metric.weight))
-		frame.metricRight[line]:SetText(string.format("%s — %d", metric.detail or "", metric.score))
+		frame.metricLeft[line]:SetText(metric.label)
+		frame.metricRight[line]:SetText(string.format("%s — %d / 100",
+			metric.detail or "", metric.score))
 	end
 	if (entry.dispels or 0) > 0 and line < #METRIC_ROWS_Y then
 		line = line + 1

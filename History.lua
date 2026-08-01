@@ -167,7 +167,7 @@ function History.PrintRecent(limit)
 	for i = #history, #history - limit + 1, -1 do
 		local e = history[i]
 		DEFAULT_CHAT_FRAME:AddMessage(string.format(
-			"  %s — %s (%d) — %d deaths — %s",
+			"  %s — %s %d/100 — %d deaths — %s",
 			date("%d.%m.%Y", e.date), gradeColored(e.score, e.grade), e.score,
 			e.deaths or 0, History.InstanceLabel(e)))
 	end

@@ -8,17 +8,20 @@ Data.MEDIA = MEDIA
 Data.POPUP_FRAME_TEXTURE = MEDIA .. "popup_frame"
 
 --------------------------------------------------------------------------
--- Grade scale (spec 5.3) — first entry whose minScore <= score wins
+-- Tier scale S..F (spec 5.3) — first entry whose minScore <= score wins.
+-- Colors follow the Warcraft Logs parse ladder (gold > pink > orange >
+-- purple > blue > green > grey) so the color reads the same way players
+-- already know from logs: high score = "expensive" color, never red.
 --------------------------------------------------------------------------
 
 Data.GRADES = {
-	{ key = "S",  minScore = 95, texture = MEDIA .. "rank_s",  color = { 1.00, 0.82, 0.20 } },
-	{ key = "AA", minScore = 90, texture = MEDIA .. "rank_aa", color = { 0.95, 0.25, 0.25 } },
-	{ key = "A",  minScore = 80, texture = MEDIA .. "rank_a",  color = { 1.00, 0.55, 0.10 } },
-	{ key = "B",  minScore = 65, texture = MEDIA .. "rank_b",  color = { 0.64, 0.35, 0.89 } },
-	{ key = "C",  minScore = 50, texture = MEDIA .. "rank_c",  color = { 0.25, 0.55, 0.95 } },
-	{ key = "D",  minScore = 30, texture = MEDIA .. "rank_d",  color = { 0.35, 0.80, 0.35 } },
-	{ key = "E",  minScore = 0,  texture = MEDIA .. "rank_e",  color = { 0.60, 0.60, 0.60 } },
+	{ key = "S", minScore = 95, texture = MEDIA .. "rank_s", color = { 0.90, 0.80, 0.50 } },
+	{ key = "A", minScore = 85, texture = MEDIA .. "rank_a", color = { 0.89, 0.41, 0.66 } },
+	{ key = "B", minScore = 70, texture = MEDIA .. "rank_b", color = { 1.00, 0.50, 0.00 } },
+	{ key = "C", minScore = 55, texture = MEDIA .. "rank_c", color = { 0.64, 0.21, 0.93 } },
+	{ key = "D", minScore = 40, texture = MEDIA .. "rank_d", color = { 0.00, 0.44, 1.00 } },
+	{ key = "E", minScore = 25, texture = MEDIA .. "rank_e", color = { 0.12, 1.00, 0.00 } },
+	{ key = "F", minScore = 0,  texture = MEDIA .. "rank_f", color = { 0.62, 0.62, 0.62 } },
 }
 
 Data.VALID_GRADES = {}

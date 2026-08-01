@@ -1,32 +1,46 @@
 # HealRank
 
 **How well did you really heal that run?** HealRank watches your dungeon and
-raid runs and, when you leave, grades your healing performance on a hunt-rank
-scale from **E** to **S** — big rank plate, fanfare included.
+raid runs and grades your healing performance on a tier list from **F** to
+**S** — big rank plate, fanfare included.
 
 For World of Warcraft: The Burning Crusade Classic Anniversary.
+
+## The tiers
+
+Everything is scored on the same 0–100 scale — each metric, and the final
+result. The total lands you in a tier, coloured like a Warcraft Logs parse
+so a good score never looks like a bad one:
+
+| Tier | Score | Colour |
+|---|---|---|
+| **S** | 95–100 | gold |
+| **A** | 85–94 | pink |
+| **B** | 70–84 | orange |
+| **C** | 55–69 | purple |
+| **D** | 40–54 | blue |
+| **E** | 25–39 | green |
+| **F** | 0–24 | grey |
 
 ## What it scores
 
 After each completed instance your run is condensed into one score (0–100)
 built from five metrics:
 
-| Metric | Default weight |
-|---|---|
-| **Heal share** — your part of the group's healing, normalized by your item level | 30 % |
-| **Deaths** — every group death counts, scaled by group size | 25 % |
-| **Overheal** — with a free allowance for pre-hotting and top-offs | 20 % |
-| **Mana efficiency** — healing done per mana spent | 15 % |
-| **HoT uptime** — time your class's HoTs/shields were running | 10 % |
+- **Heal share** — your part of the group's healing, normalized by item level
+- **Deaths** — every group death counts, scaled by group size
+- **Overheal** — with a free allowance for pre-hotting and top-offs
+- **Mana efficiency** — healing done per mana spent
+- **HoT uptime** — time your class's HoTs/shields were running
 
 On top of the weighted metrics, **dispels earn bonus points** (Cleanse,
 Remove Curse, Purify and friends): +0.5 per dispel, capped at +5. They can
 only ever help — a run with nothing to dispel costs you nothing.
 
-The weights are **fixed by design** — results are shared to the guild
-leaderboard, so the formula has to be identical (and un-gameable) for
-everyone. Metrics that don't apply to your class (Paladins have no HoT in
-TBC) are skipped and re-weighted automatically.
+How much each metric counts is **fixed by design** — results are shared to
+the guild leaderboard, so the formula has to be identical (and un-gameable)
+for everyone. Metrics that don't apply to your class (Paladins have no HoT
+in TBC) are skipped and the rest re-weighted automatically.
 
 Supported healers: Holy Priest, Restoration Druid, Restoration Shaman,
 Holy Paladin.

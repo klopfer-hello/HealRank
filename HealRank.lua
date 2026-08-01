@@ -95,6 +95,11 @@ HR:RegisterEvent("ADDON_LOADED", function(self, name)
 	-- migration: weights were briefly user-configurable; they are fixed now
 	-- so shared leaderboard scores stay comparable
 	HealRankDB.options.weights = nil
+	-- migration: the scale changed to S..F, so stored letters may name a
+	-- tier that no longer exists — the score itself stays valid
+	for _, entry in ipairs(HealRankDB.history) do
+		entry.grade = self.Data.GradeForScore(entry.score).key
+	end
 	self.db = HealRankDB
 end)
 

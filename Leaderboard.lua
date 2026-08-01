@@ -36,8 +36,9 @@ local function classColorCode(classToken)
 	return "|cffffffff"
 end
 
+-- always the full 0-100 scale, never a bare number
 local function gradeText(score)
-	return string.format("%s%s (%d)|r", gradeColorCode(score),
+	return string.format("%s%s  %d/100|r", gradeColorCode(score),
 		HR.Data.GradeForScore(score).key, score)
 end
 
