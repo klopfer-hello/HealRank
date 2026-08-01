@@ -46,6 +46,7 @@ local function newRun()
 		myName = HR.playerName,
 		combatTime = 0,
 		deaths = 0,
+		dispels = 0,
 		manaSpent = 0,
 		hotActiveTime = 0,
 		groupSize = math.max(GetNumGroupMembers(), 1),
@@ -178,6 +179,18 @@ function Tracker:OnCombatEnd()
 				entry.total = entry.total + (actor.total or 0)
 				entry.overheal = entry.overheal + (actor.totalover or 0)
 				entry.absorb = entry.absorb + (actor.totalabsorb or 0)
+			end
+		end
+	end
+
+	-- own dispels (Cleanse, Remove Curse, Purify, ...) count as bonus points
+	local miscContainer = combat:GetContainer(DETAILS_ATTRIBUTE_MISC)
+	if miscContainer then
+		for _, actor in miscContainer:ListActors() do
+			local name = (actor.Name and actor:Name()) or actor.nome
+			if name == run.myName and actor.dispell then
+				run.dispels = (run.dispels or 0) + actor.dispell
+				break
 			end
 		end
 	end
@@ -327,7 +340,8 @@ function Tracker:Status()
 	end
 	local mine = run.healers[run.myName] or { total = 0, overheal = 0 }
 	return string.format(
-		"%s (%s) — combat %.0fs, deaths %d, bosses %d, my healing %s, mana %d, ilvl %d",
+		"%s (%s) — combat %.0fs, deaths %d, dispels %d, bosses %d, my healing %s, mana %d, ilvl %d",
 		run.instanceName or "?", run.difficulty or "?", run.combatTime, run.deaths,
-		run.bossKills, HR.History.FormatNumber(mine.total), run.manaSpent, run.ilvl or 0)
+		run.dispels or 0, run.bossKills, HR.History.FormatNumber(mine.total),
+		run.manaSpent, run.ilvl or 0)
 end

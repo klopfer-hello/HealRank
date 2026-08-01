@@ -19,6 +19,10 @@ built from five metrics:
 | **Mana efficiency** — healing done per mana spent | 15 % |
 | **HoT uptime** — time your class's HoTs/shields were running | 10 % |
 
+On top of the weighted metrics, **dispels earn bonus points** (Cleanse,
+Remove Curse, Purify and friends): +0.5 per dispel, capped at +5. They can
+only ever help — a run with nothing to dispel costs you nothing.
+
 The weights are **fixed by design** — results are shared to the guild
 leaderboard, so the formula has to be identical (and un-gameable) for
 everyone. Metrics that don't apply to your class (Paladins have no HoT in

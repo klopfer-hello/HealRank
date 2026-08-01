@@ -117,6 +117,12 @@ Data.HEALER_DETECT_THRESHOLD = 0.25
 -- bonus/malus vs other healers present (spec 5.2)
 Data.RELATIVE_BONUS = 5
 
+-- dispels are bonus points, not a weighted metric: opportunities cannot be
+-- normalized (a run without dispellable debuffs would zero a metric), so
+-- they can only ever help. Fixed like the weights — leaderboard fairness.
+Data.DISPEL_POINTS = 0.5
+Data.DISPEL_BONUS_MAX = 5
+
 -- Metric weights (spec 5.1). HARD-CODED by design: results are shared to
 -- the guild leaderboard, so the formula must be identical for everyone —
 -- user-tunable weights would make scores incomparable and gameable.

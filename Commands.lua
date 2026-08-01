@@ -7,6 +7,8 @@ local function fakeTestEntry()
 		score = 96,
 		grade = "S",
 		bonus = 5,
+		dispels = 8,
+		dispelBonus = 4,
 		isPersonalBest = true,
 		metrics = {
 			{ key = "healShare", label = HR.Data.METRIC_LABELS.healShare, score = 98, weight = 30, detail = "41% of heals, 612 HPS" },

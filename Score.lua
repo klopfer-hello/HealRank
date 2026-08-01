@@ -179,7 +179,9 @@ function Score.Compute(run)
 
 	local total = weightedSum / weightTotal
 	result.bonus = relativeBonus(run, result)
-	total = Clamp(total + result.bonus, 0, 100)
+	result.dispels = run.dispels or 0
+	result.dispelBonus = math.min(result.dispels * Data.DISPEL_POINTS, Data.DISPEL_BONUS_MAX)
+	total = Clamp(total + result.bonus + result.dispelBonus, 0, 100)
 
 	result.score = HR.Round(total)
 	result.grade = Data.GradeForScore(result.score).key

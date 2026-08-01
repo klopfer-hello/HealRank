@@ -122,14 +122,18 @@ function Popup.Show(entry)
 		frame.metricLeft[line]:SetText(string.format("%s  (%d%%)", metric.label, metric.weight))
 		frame.metricRight[line]:SetText(string.format("%s — %d", metric.detail or "", metric.score))
 	end
+	if (entry.dispels or 0) > 0 and line < #METRIC_ROWS_Y then
+		line = line + 1
+		frame.metricLeft[line]:SetText("Dispels  (bonus)")
+		frame.metricRight[line]:SetText(string.format("%d dispel%s — %+.1f",
+			entry.dispels, entry.dispels == 1 and "" or "s", entry.dispelBonus or 0))
+	end
 	for i = line + 1, #METRIC_ROWS_Y do
 		frame.metricLeft[i]:SetText("")
 		frame.metricRight[i]:SetText("")
 	end
 
-	local bragOn = HR.db.options.bragEnabled == true
-	frame.brag:SetAlpha(bragOn and 1 or 0)
-	frame.brag:SetEnabled(bragOn)
+	frame.brag:SetShown(HR.db.options.bragEnabled == true)
 	frame:Show()
 
 	if grade.key == "S" and HR.db.options.playSound then

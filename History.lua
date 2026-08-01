@@ -33,6 +33,8 @@ function History.AddEntry(run, result)
 		bonus = result.bonus,
 		metrics = result.metrics,
 		deaths = run.deaths,
+		dispels = result.dispels,
+		dispelBonus = result.dispelBonus,
 		bossKills = run.bossKills,
 		combatTime = HR.Round(run.combatTime),
 		healing = HR.Round(mine.total or 0),
