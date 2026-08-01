@@ -64,6 +64,7 @@ function History.AddEntry(run, result)
 		healing = HR.Round(mine.total or 0),
 		overheal = HR.Round(mine.overheal or 0),
 		manaSpent = HR.Round(run.manaSpent or 0),
+		damageTaken = HR.Round(run.damageTaken or 0),
 		ilvl = run.ilvl,
 		groupSize = run.groupSize,
 	}

@@ -14,9 +14,15 @@ local Clamp
 --------------------------------------------------------------------------
 
 -- Heal share (spec 3 #1 + 4): blend of "share vs expected share among the
--- healers present" and "own HPS vs the iLvl-bracket baseline". The blend
--- keeps the score fair when there is only one healer (share is always 100%
--- then) and when gear is far above/below the content.
+-- healers present" and "share of the damage the group actually took".
+--
+-- The second half is measured against incoming damage instead of a fixed
+-- HPS table on purpose: HPS is capped by how much damage there is to heal,
+-- so an absolute target punishes quiet content and rewards chaotic runs.
+-- Damage-relative is self-normalizing — a calm dungeon lowers the yardstick
+-- along with the healing — and it needs no per-phase tuning table.
+-- The share half still matters: it is what separates two healers who
+-- together covered the same damage.
 local function scoreHealShare(run, result)
 	local mine = run.healers[run.myName]
 	if not mine or mine.total <= 0 or run.combatTime <= 0 then
@@ -45,17 +51,29 @@ local function scoreHealShare(run, result)
 	local expected = 1 / healerCount
 	local shareRatio = share / expected
 
-	local myHPS = mine.total / run.combatTime
-	local baseline = Data.BaselineHPS(run.ilvl or 0, run.class)
-	local perfRatio = baseline and (myHPS / baseline) or shareRatio
+	-- how much of the incoming damage you personally healed back, against
+	-- the fair split of it for the number of healers present
+	local coverage, coverageRatio
+	if (run.damageTaken or 0) > 0 then
+		coverage = mine.total / run.damageTaken
+		coverageRatio = coverage * healerCount
+	else
+		-- no damage recorded (nothing to heal): fall back to the share half
+		coverageRatio = shareRatio
+	end
 
 	result.healerCount = healerCount
 	result.share = share
-	result.hps = myHPS
+	result.coverage = coverage
 
-	local ratio = 0.5 * shareRatio + 0.5 * perfRatio
-	return Clamp(ratio, 0, 1) * 100,
-		string.format("%.0f%% of heals, %.0f HPS", share * 100, myHPS)
+	local ratio = 0.5 * Clamp(shareRatio, 0, 1) + 0.5 * Clamp(coverageRatio, 0, 1)
+	local detail
+	if coverage then
+		detail = string.format("%.0f%% heals · %.0f%% of dmg", share * 100, coverage * 100)
+	else
+		detail = string.format("%.0f%% of heals", share * 100)
+	end
+	return Clamp(ratio, 0, 1) * 100, detail
 end
 
 -- Deaths (spec 3 #3): every group death counts; the penalty per death is

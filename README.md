@@ -27,7 +27,8 @@ so a good score never looks like a bad one:
 After each completed instance your run is condensed into one score (0–100)
 built from five metrics:
 
-- **Heal share** — your part of the group's healing, normalized by item level
+- **Heal share** — your part of the group's healing, and how much of the
+  damage the group took you healed back
 - **Deaths** — every group death counts, scaled by group size
 - **Overheal** — with a free allowance for pre-hotting and top-offs
 - **Mana efficiency** — healing done per mana spent
@@ -90,11 +91,16 @@ HealRank users in your guild and group exchange these highscores
 addon-to-addon (never in visible chat). Sharing can be turned off in
 the options.
 
+Healing output is judged against the **damage the group actually took**,
+not against a fixed HPS target. You can only heal as much as the fight
+demands, so a calm dungeon lowers the yardstick along with your healing
+instead of dragging your score down.
+
 ## Fair play notes
 
 - Scores are per-instance, not per-boss; trash counts too.
-- The item-level baselines are early estimates and will be tuned over the
-  season — expect grading to get sharper with updates.
+- The mana-efficiency baselines are early estimates and will be tuned over
+  the season — expect grading to get sharper with updates.
 - The chat brag is **manual only** and off by default. HealRank never posts
   to chat on its own.
 

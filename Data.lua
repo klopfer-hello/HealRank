@@ -74,28 +74,9 @@ function Data.GetTrackedHotNames(classToken)
 	return names
 end
 
---------------------------------------------------------------------------
--- iLvl brackets with expected baseline HPS per class (spec 4)
--- PLACEHOLDER VALUES — tune with real log data over the season.
--- Brackets roughly follow TBC phases: pre-raid, T4, T5, T6, Sunwell.
---------------------------------------------------------------------------
-
-Data.ILVL_BRACKETS = {
-	{ minIlvl = 0,   maxIlvl = 99,  baselineHPS = { PRIEST = 400, DRUID = 380, SHAMAN = 370, PALADIN = 390 } },
-	{ minIlvl = 100, maxIlvl = 114, baselineHPS = { PRIEST = 550, DRUID = 520, SHAMAN = 510, PALADIN = 540 } },
-	{ minIlvl = 115, maxIlvl = 127, baselineHPS = { PRIEST = 700, DRUID = 660, SHAMAN = 650, PALADIN = 690 } },
-	{ minIlvl = 128, maxIlvl = 140, baselineHPS = { PRIEST = 850, DRUID = 800, SHAMAN = 790, PALADIN = 840 } },
-	{ minIlvl = 141, maxIlvl = 999, baselineHPS = { PRIEST = 1000, DRUID = 950, SHAMAN = 930, PALADIN = 990 } },
-}
-
-function Data.BaselineHPS(ilvl, classToken)
-	for _, bracket in ipairs(Data.ILVL_BRACKETS) do
-		if ilvl >= bracket.minIlvl and ilvl <= bracket.maxIlvl then
-			return bracket.baselineHPS[classToken]
-		end
-	end
-	return nil
-end
+-- No iLvl baseline table (removed 2026-08-01): heal output is now judged
+-- against the damage the group actually took, which normalizes gear and
+-- content difficulty on its own — see Score.scoreHealShare.
 
 -- expected healing per mana point (PLACEHOLDER — tune with log data)
 Data.BASELINE_HPM = {

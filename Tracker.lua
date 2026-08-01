@@ -61,6 +61,7 @@ local function newRun()
 		combatTime = 0,
 		deaths = 0,
 		dispels = 0,
+		damageTaken = 0,
 		manaSpent = 0,
 		hotActiveTime = 0,
 		groupSize = math.max(GetNumGroupMembers(), 1),
@@ -273,6 +274,17 @@ function Tracker:OnCombatEnd(combatObject)
 					entry.overheal = entry.overheal + (actor.totalover or 0)
 					entry.absorb = entry.absorb + (actor.totalabsorb or 0)
 				end
+			end
+		end
+	end
+
+	-- damage the group took: the yardstick for how much healing the run
+	-- actually demanded (see Score.scoreHealShare)
+	local damageContainer = combat:GetContainer(DETAILS_ATTRIBUTE_DAMAGE)
+	if damageContainer then
+		for _, actor in damageContainer:ListActors() do
+			if actor.grupo and not actor.owner then
+				run.damageTaken = (run.damageTaken or 0) + (actor.damage_taken or 0)
 			end
 		end
 	end
