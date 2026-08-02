@@ -14,6 +14,8 @@ local MAX_BUFFS_PER_UNIT = 40
 local RESUME_MAX_AGE = 3600 -- seconds an interrupted run stays resumable
 local DISBAND_GRACE = 30 -- short finalize delay once the group is gone
 local LEAVE_GRACE_ALIVE = 20 -- delay after walking out alive (run is over)
+local LEAVE_SETTLE = 3       -- wait for the loading screen before judging
+local RECENT_DEATH = 300     -- own death this fresh still means "coming back"
 local COMPLETION_CHECK_DELAY = 3 -- lets the death tracker record the kill first
 local DIFFICULTY_RETRY = { 2, 5, 10 } -- see Tracker.RefreshDifficulty
 
@@ -110,6 +112,12 @@ function Tracker:CancelFinalizeTimer()
 		self.finalizeTimer:Cancel()
 		self.finalizeTimer = nil
 	end
+	-- the pending leave decision must go too, or walking back in would
+	-- still schedule a grace a moment later
+	if self.leaveTimer then
+		self.leaveTimer:Cancel()
+		self.leaveTimer = nil
+	end
 end
 
 -- finalize = score + save + popup; ungradable runs (too short, no healing,
@@ -205,20 +213,43 @@ function Tracker:OnZoneChanged()
 		self:StartSampling()
 	else
 		self:StopSampling()
-		if self.run and not self.finalizeTimer then
+		if self.run and not self.finalizeTimer and not self.leaveTimer then
 			if self.run.groupGone then
 				-- group already dissolved — the run cannot be completed
 				self:ScheduleFinalize(DISBAND_GRACE, true)
-			elseif UnitIsDeadOrGhost("player") then
-				-- corpse run: the player is on the way back, wait it out
-				self:ScheduleFinalize(HR.db.options.graceSeconds or 120)
 			else
-				-- walked out alive: the run is over, grade it promptly
-				self:ScheduleFinalize(LEAVE_GRACE_ALIVE)
-				HR:Print("Left %s — grading in %d seconds (re-entering cancels).",
-					self.run.instanceName or "the instance", LEAVE_GRACE_ALIVE)
+				-- decide the grace only once the loading screen is done:
+				-- during the zone change a released player can still read
+				-- as alive, which would treat a corpse run as "walked out"
+				self.leaveTimer = C_Timer.NewTimer(LEAVE_SETTLE, function()
+					Tracker.leaveTimer = nil
+					Tracker:DecideLeaveGrace()
+				end)
 			end
 		end
+	end
+end
+
+-- A player who died is on the way back, not done with the run. The ghost
+-- state alone is not enough: right after a zone change it can still read
+-- as alive, so a recent own death counts as well. Erring toward "corpse
+-- run" only delays grading; erring the other way grades mid-dungeon.
+local function isCorpseRun(run)
+	if UnitIsDeadOrGhost("player") then return true end
+	local diedAt = run.ownDeathAt
+	return diedAt ~= nil and (time() - diedAt) <= RECENT_DEATH
+end
+
+function Tracker:DecideLeaveGrace()
+	local run = self.run
+	if not run or self.finalizeTimer or inGradableInstance() then return end
+
+	if isCorpseRun(run) then
+		self:ScheduleFinalize(HR.db.options.graceSeconds or 120)
+	else
+		self:ScheduleFinalize(LEAVE_GRACE_ALIVE)
+		HR:Print("Left %s — grading in %d seconds (re-entering cancels).",
+			run.instanceName or "the instance", LEAVE_GRACE_ALIVE)
 	end
 end
 
@@ -447,6 +478,10 @@ function Tracker:CountDeath(name)
 	lastDeathAt[name] = now
 	run.deaths = (run.deaths or 0) + 1
 	run.lastUpdate = time()
+	if name == HR.playerName then
+		-- used by the leave logic to tell a corpse run from walking out
+		run.ownDeathAt = time()
+	end
 end
 
 function Tracker:OnCombatLogEvent()
@@ -457,6 +492,8 @@ function Tracker:OnCombatLogEvent()
 	-- players only; creature deaths are irrelevant here
 	if destGUID:sub(1, 6) ~= "Player" then return end
 
+	-- the combat log can carry a realm suffix that UnitName never has
+	destName = Tracker.ShortName(destName)
 	local token = findUnitToken(destName)
 	if not token then return end -- not in our group
 
