@@ -69,8 +69,10 @@ local function newRun()
 		myName = HR.playerName,
 		combatTime = 0,
 		deaths = 0,
+		deathsByPlayer = {},  -- [name] = count, for the role weighting
 		dispels = 0,
 		damageTaken = 0,
+		damageTakenBy = {},   -- [name] = amount, identifies the tank
 		manaSpent = 0,
 		hotActiveTime = 0,
 		groupSize = math.max(GetNumGroupMembers(), 1),
@@ -374,7 +376,12 @@ function Tracker:OnCombatEnd(combatObject)
 	if damageContainer then
 		for _, actor in damageContainer:ListActors() do
 			if actor.grupo and not actor.owner then
-				run.damageTaken = (run.damageTaken or 0) + (actor.damage_taken or 0)
+				local taken = actor.damage_taken or 0
+				run.damageTaken = (run.damageTaken or 0) + taken
+				local name = Tracker.ShortName((actor.Name and actor:Name()) or actor.nome)
+				if name then
+					run.damageTakenBy[name] = (run.damageTakenBy[name] or 0) + taken
+				end
 			end
 		end
 	end
@@ -445,6 +452,7 @@ function Tracker:CountDeath(name)
 	end
 	lastDeathAt[name] = now
 	run.deaths = (run.deaths or 0) + 1
+	run.deathsByPlayer[name] = (run.deathsByPlayer[name] or 0) + 1
 	run.lastUpdate = time()
 	if name == HR.playerName then
 		-- used by the leave logic to tell a corpse run from walking out

@@ -100,6 +100,15 @@ Data.DEATH_PENALTY_BASE = 60
 Data.DEATH_PENALTY_MIN = 2.5
 Data.DEATH_PENALTY_MAX = 15
 
+-- Not every death is the healer's to answer for. Losing the tank is a
+-- healing failure; a damage dealer who pulls aggro and gets flattened
+-- mostly is not, so those deaths count for less instead of not at all
+-- (ignoring them entirely would excuse never healing anyone but the tank).
+-- The healer's own death keeps full weight: dead healers heal nobody.
+Data.DEATH_WEIGHT_TANK = 1.0
+Data.DEATH_WEIGHT_SELF = 1.0
+Data.DEATH_WEIGHT_OTHER = 0.5
+
 -- players healing at least this fraction of the top healer count as healers
 Data.HEALER_DETECT_THRESHOLD = 0.25
 

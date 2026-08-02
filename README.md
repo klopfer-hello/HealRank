@@ -29,7 +29,8 @@ built from five metrics:
 
 - **Heal share** — your part of the group's healing, and how much of the
   damage the group took you healed back
-- **Deaths** — every group death counts, scaled by group size
+- **Deaths** — scaled by group size, and weighted by who died: losing the
+  tank (or yourself) counts full, a damage dealer who pulls aggro counts half
 - **Overheal** — with a free allowance for pre-hotting and top-offs
 - **Mana efficiency** — healing done per mana spent
 - **HoT uptime** — time your class's HoTs/shields were running

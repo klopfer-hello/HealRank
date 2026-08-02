@@ -76,14 +76,52 @@ local function scoreHealShare(run, result)
 	return Clamp(ratio, 0, 1) * 100, detail
 end
 
--- Deaths (spec 3 #3): every group death counts; the penalty per death is
--- scaled by group size so a 25-man wipe night is not judged like a 5-man.
+-- whoever soaked the most damage was tanking; no role API exists on this
+-- client, and the damage totals are already collected for the heal metric
+local function findTank(run)
+	local tank, most = nil, 0
+	for name, taken in pairs(run.damageTakenBy or {}) do
+		if taken > most then
+			tank, most = name, taken
+		end
+	end
+	return tank
+end
+
+-- Deaths (spec 3 #3): every group death counts, but not equally — the
+-- tank and the healer themselves weigh full, everyone else less (a damage
+-- dealer pulling aggro is not a healing failure). The penalty per death
+-- also scales with group size so a 25-man is not judged like a 5-man.
 local function scoreDeaths(run)
 	local size = math.max(run.groupSize or 5, 1)
 	local penalty = Clamp(Data.DEATH_PENALTY_BASE / size,
 		Data.DEATH_PENALTY_MIN, Data.DEATH_PENALTY_MAX)
-	local score = math.max(0, 100 - (run.deaths or 0) * penalty)
-	return score, string.format("%d death%s", run.deaths or 0, (run.deaths or 0) == 1 and "" or "s")
+
+	local deaths = run.deaths or 0
+	local weighted, byPlayer = 0, run.deathsByPlayer
+	if byPlayer and next(byPlayer) then
+		local tank = findTank(run)
+		for name, count in pairs(byPlayer) do
+			local weight
+			if name == run.myName then
+				weight = Data.DEATH_WEIGHT_SELF
+			elseif name == tank then
+				weight = Data.DEATH_WEIGHT_TANK
+			else
+				weight = Data.DEATH_WEIGHT_OTHER
+			end
+			weighted = weighted + count * weight
+		end
+	else
+		weighted = deaths -- no per-player data: fall back to counting them flat
+	end
+
+	local score = math.max(0, 100 - weighted * penalty)
+	local detail = string.format("%d death%s", deaths, deaths == 1 and "" or "s")
+	if weighted < deaths then
+		detail = detail .. string.format(" · counts as %.1f", weighted)
+	end
+	return score, detail
 end
 
 -- Overheal (spec 3.1, simplified context model for v1): a free allowance
