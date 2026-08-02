@@ -13,9 +13,10 @@ local AURA_SAMPLE_INTERVAL = 0.5
 local MAX_BUFFS_PER_UNIT = 40
 local RESUME_MAX_AGE = 3600 -- seconds an interrupted run stays resumable
 local DISBAND_GRACE = 30 -- short finalize delay once the group is gone
-local LEAVE_GRACE_ALIVE = 20 -- delay after walking out alive (run is over)
+local LEAVE_GRACE_ALIVE = 20 -- fallback only (no completion tracker present)
 local LEAVE_SETTLE = 3       -- wait for the loading screen before judging
 local RECENT_DEATH = 300     -- own death this fresh still means "coming back"
+local ABANDON_GRACE = 600    -- outside this long without a clear: drop the run
 local COMPLETION_CHECK_DELAY = 3 -- lets the death tracker record the kill first
 local DIFFICULTY_RETRY = { 2, 5, 10 } -- see Tracker.RefreshDifficulty
 
@@ -45,6 +46,12 @@ function Tracker.ShortName(name)
 		return Ambiguate(name, "short")
 	end
 	return string.match(name, "^([^%-]+)") or name
+end
+
+-- the companion death tracker owns the per-instance boss tables and flags
+-- a cleared instance; without it there is no "last boss died" signal
+local function completionTrackerPresent()
+	return _G.RDTConfig ~= nil
 end
 
 local function newRun()
@@ -204,8 +211,9 @@ function Tracker:OnZoneChanged()
 			self:CancelFinalizeTimer()
 			Tracker.RefreshDifficulty(self.run)
 		elseif self.run then
-			-- walked into a different instance: close the old run first
-			self:FinalizeRun()
+			-- walked into a different instance: the old run never finished,
+			-- so it is dropped rather than graded
+			self:DiscardRun()
 			self:StartRun()
 		else
 			self:StartRun()
@@ -217,10 +225,16 @@ function Tracker:OnZoneChanged()
 			if self.run.groupGone then
 				-- group already dissolved — the run cannot be completed
 				self:ScheduleFinalize(DISBAND_GRACE, true)
+			elseif completionTrackerPresent() then
+				-- a run is graded when the last boss dies, nothing else.
+				-- Leaving is not an ending: the player may be corpse-running
+				-- or stepping out. Keep the run for a while in case they
+				-- return, then drop it unfinished.
+				self:ScheduleFinalize(ABANDON_GRACE, true)
 			else
-				-- decide the grace only once the loading screen is done:
-				-- during the zone change a released player can still read
-				-- as alive, which would treat a corpse run as "walked out"
+				-- no completion signal available: fall back to grading on
+				-- the way out, decided once the loading screen is done
+				-- (a released player can still read as alive during it)
 				self.leaveTimer = C_Timer.NewTimer(LEAVE_SETTLE, function()
 					Tracker.leaveTimer = nil
 					Tracker:DecideLeaveGrace()
@@ -266,20 +280,19 @@ function Tracker:ScheduleFinalize(delay, discard)
 	end)
 end
 
+-- Only a cleared instance is graded (decision: a partial run is not a
+-- result). Every other ending throws the data away.
 function Tracker:DiscardRun()
 	self:CancelFinalizeTimer()
 	local run = self.run
 	if not run then return end
-	-- partial clears are real sessions: with at least one boss down the
-	-- run is graded normally instead of thrown away
-	if (run.bossKills or 0) > 0 then
-		self:FinalizeRun()
-		return
-	end
 	self.run = nil
 	HR.db.currentRun = nil
-	HR:Print("Run in %s discarded — the group disbanded before the instance was finished.",
-		run.instanceName or "?")
+
+	-- stay quiet about runs that never amounted to anything
+	if run.combatTime >= (HR.db.options.minCombatTime or 0) then
+		HR:Print("%s dropped — the last boss was not killed.", run.instanceName or "The run")
+	end
 end
 
 -- Disband guard: when the group dissolves (or the player leaves it), an
@@ -299,8 +312,9 @@ function Tracker:OnGroupJoined()
 	run.groupGone = nil
 	self:CancelFinalizeTimer()
 	if not inGradableInstance() then
-		-- back in a group but still outside: normal corpse-run grace applies
-		self:ScheduleFinalize(HR.db.options.graceSeconds or 120)
+		-- back in a group but still outside: treat it like any other time
+		-- spent outside the instance
+		self:OnZoneChanged()
 	end
 end
 
@@ -632,12 +646,9 @@ function Tracker:Init()
 	if saved then
 		if (time() - (saved.lastUpdate or 0)) <= RESUME_MAX_AGE then
 			self.run = saved
-		elseif (saved.bossKills or 0) > 0 then
-			-- completed work must not vanish (hearth + logout before the
-			-- grace expired): grade stale runs quietly at login
-			self.run = saved
-			self:FinalizeRun(true)
 		else
+			-- an abandoned run is never graded after the fact: only a
+			-- cleared instance counts, and that grades on the spot
 			HR.db.currentRun = nil
 		end
 	end
