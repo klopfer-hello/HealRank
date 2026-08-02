@@ -134,6 +134,71 @@ Data.METRIC_LABELS = {
 Data.METRIC_ORDER = { "healShare", "deaths", "overheal", "mana", "uptime" }
 
 --------------------------------------------------------------------------
+-- Final bosses: killing one of these ends the instance, which is the only
+-- moment a run is graded (see Tracker).
+--
+-- Keyed by the instance ID from GetInstanceInfo and matched against the
+-- NPC id parsed out of the combat-log GUID, so this works on every client
+-- language. IDs verified against the BigWigs/LittleWigs encounter modules.
+-- Encounters with several mobs list all of them: the run is finalized when
+-- the fight's segment closes, so an early flag costs nothing.
+--
+-- Instances that are NOT listed (multi-wing dungeons like Dire Maul, or
+-- anything unknown) fall back to grading on the way out. Better to leave a
+-- gap than to guess an id: a wrong id would silently never grade.
+--------------------------------------------------------------------------
+
+Data.FINAL_BOSSES = {
+	-- TBC dungeons
+	[543] = { [17307] = true, [17537] = true }, -- Hellfire Ramparts: Vazruden, Nazan
+	[542] = { [17377] = true },                 -- The Blood Furnace: Keli'dan the Breaker
+	[540] = { [16808] = true },                 -- The Shattered Halls: Kargath Bladefist
+	[547] = { [17942] = true },                 -- The Slave Pens: Quagmirran
+	[546] = { [17882] = true },                 -- The Underbog: The Black Stalker
+	[545] = { [17798] = true },                 -- The Steamvault: Warlord Kalithresh
+	[557] = { [18344] = true },                 -- Mana-Tombs: Nexus-Prince Shaffar
+	[558] = { [18373] = true },                 -- Auchenai Crypts: Exarch Maladaar
+	[556] = { [18473] = true },                 -- Sethekk Halls: Talon King Ikiss
+	[555] = { [18708] = true },                 -- Shadow Labyrinth: Murmur
+	[560] = { [18096] = true },                 -- Old Hillsbrad: Epoch Hunter
+	[269] = { [17881] = true },                 -- The Black Morass: Aeonus
+	[554] = { [19220] = true },                 -- The Mechanar: Pathaleon the Calculator
+	[553] = { [17977] = true },                 -- The Botanica: Warp Splinter
+	[552] = { [20912] = true },                 -- The Arcatraz: Harbinger Skyriss
+	[585] = { [24664] = true },                 -- Magisters' Terrace: Kael'thas
+
+	-- TBC raids
+	[532] = { [15690] = true },                 -- Karazhan: Prince Malchezaar
+	[565] = { [19044] = true },                 -- Gruul's Lair: Gruul the Dragonkiller
+	[544] = { [17257] = true },                 -- Magtheridon's Lair: Magtheridon
+	[548] = { [21212] = true },                 -- Serpentshrine Cavern: Lady Vashj
+	[550] = { [19622] = true },                 -- Tempest Keep: Kael'thas Sunstrider
+	[534] = { [17968] = true },                 -- Hyjal Summit: Archimonde
+	[564] = { [22917] = true },                 -- Black Temple: Illidan Stormrage
+	[568] = { [23863] = true },                 -- Zul'Aman: Zul'jin
+	[580] = { [25315] = true },                 -- Sunwell Plateau: Kil'jaeden
+
+	-- Classic content still being run
+	[36]  = { [639] = true },                   -- The Deadmines: Edwin VanCleef
+	[249] = { [10184] = true },                 -- Onyxia's Lair: Onyxia
+	[409] = { [11502] = true },                 -- Molten Core: Ragnaros
+	[469] = { [11583] = true },                 -- Blackwing Lair: Nefarian
+	[309] = { [14834] = true },                 -- Zul'Gurub: Hakkar
+	[509] = { [15339] = true },                 -- Ruins of Ahn'Qiraj: Ossirian
+	[531] = { [15727] = true },                 -- Temple of Ahn'Qiraj: C'Thun
+	[533] = { [15990] = true },                 -- Naxxramas: Kel'Thuzad
+}
+
+function Data.HasFinalBoss(instanceID)
+	return Data.FINAL_BOSSES[instanceID or 0] ~= nil
+end
+
+function Data.IsFinalBoss(instanceID, npcID)
+	local bosses = Data.FINAL_BOSSES[instanceID or 0]
+	return bosses ~= nil and bosses[npcID] == true
+end
+
+--------------------------------------------------------------------------
 -- UI palette, sampled from the popup art (dark navy panel, gold accents)
 --------------------------------------------------------------------------
 

@@ -17,7 +17,6 @@ local LEAVE_GRACE_ALIVE = 20 -- fallback only (no completion tracker present)
 local LEAVE_SETTLE = 3       -- wait for the loading screen before judging
 local RECENT_DEATH = 300     -- own death this fresh still means "coming back"
 local ABANDON_GRACE = 600    -- outside this long without a clear: drop the run
-local COMPLETION_CHECK_DELAY = 3 -- lets the death tracker record the kill first
 local DIFFICULTY_RETRY = { 2, 5, 10 } -- see Tracker.RefreshDifficulty
 
 -- UnitBuff was removed on some modern clients in favor of C_UnitAuras
@@ -48,10 +47,10 @@ function Tracker.ShortName(name)
 	return string.match(name, "^([^%-]+)") or name
 end
 
--- the companion death tracker owns the per-instance boss tables and flags
--- a cleared instance; without it there is no "last boss died" signal
-local function completionTrackerPresent()
-	return _G.RDTConfig ~= nil
+-- instances whose last boss is known can be graded exactly when it dies;
+-- the rest have to fall back to grading on the way out
+local function completionKnown(run)
+	return run ~= nil and HR.Data.HasFinalBoss(run.instanceID)
 end
 
 local function newRun()
@@ -225,7 +224,7 @@ function Tracker:OnZoneChanged()
 			if self.run.groupGone then
 				-- group already dissolved — the run cannot be completed
 				self:ScheduleFinalize(DISBAND_GRACE, true)
-			elseif completionTrackerPresent() then
+			elseif completionKnown(self.run) then
 				-- a run is graded when the last boss dies, nothing else.
 				-- Leaving is not an ending: the player may be corpse-running
 				-- or stepping out. Keep the run for a while in case they
@@ -395,58 +394,13 @@ function Tracker:OnCombatEnd(combatObject)
 	-- a fresh gear reading now and then (upgrades looted mid-run)
 	run.ilvl = math.max(run.ilvl or 0, Tracker.AverageItemLevel())
 
-	-- remember having seen this instance as unfinished, so a leftover
-	-- "cleared" flag from an earlier visit cannot end the run early
-	local log = _G.RDTConfig and _G.RDTConfig.raidLog
-	if not (log and log.finalDown and log.zone == GetRealZoneText()) then
-		run.sawInstanceOpen = true
+	-- the last boss died during this fight and its segment just closed, so
+	-- all of its healing is counted: the instance is done, grade it
+	if run.finalBossDown and not run.completed then
+		run.completed = true
+		HR:Print("Last boss down — grading %s.", run.instanceName or "the run")
+		self:FinalizeRun()
 	end
-
-	-- after a boss died the instance may be cleared — grade on the spot
-	if run.bossKills > 0 and not run.completed then
-		C_Timer.After(COMPLETION_CHECK_DELAY, function()
-			Tracker:CheckInstanceComplete()
-		end)
-	end
-end
-
---------------------------------------------------------------------------
--- Instance completion (spec: popup after the last boss)
---
--- Soft integration with RaidDeathTracker: it maintains an end-boss and
--- required-boss table per instance and flags its run log as finished the
--- moment the instance is effectively cleared. When it is installed the
--- run is graded right there instead of waiting for the zone-out; without
--- it the normal leave-the-instance flow applies.
---------------------------------------------------------------------------
-
-local function instanceIsComplete(run)
-	local config = _G.RDTConfig
-	local log = config and config.raidLog
-	if not log or not log.finalDown then return false end
-	-- the flag must belong to the instance we are actually in
-	if log.zone ~= GetRealZoneText() then return false end
-	-- ...and to THIS visit: that log is saved state, so a previous clear
-	-- of the same instance leaves the flag set. Only trust it when the
-	-- kill that set it is newer than the start of the current run.
-	local lastKill = log.bosses and log.bosses[#log.bosses]
-	if not lastKill or (lastKill.t or 0) < (run.startedAt or 0) then
-		return false
-	end
-	-- ...and we must have seen the flag unset at some point during this
-	-- run (see OnCombatEnd). Without that the flag may never have been
-	-- cleared from the last visit, and a fresh kill would look like a
-	-- completion. Failing this only falls back to grading on the way out.
-	return run.sawInstanceOpen == true
-end
-
-function Tracker:CheckInstanceComplete()
-	local run = self.run
-	if not run or run.completed then return end
-	if not instanceIsComplete(run) then return end
-	run.completed = true
-	HR:Print("Instance cleared — grading now.")
-	self:FinalizeRun()
 end
 
 --------------------------------------------------------------------------
@@ -503,7 +457,19 @@ function Tracker:OnCombatLogEvent()
 
 	local _, subEvent, _, _, _, _, _, destGUID, destName = CombatLogGetCurrentEventInfo()
 	if subEvent ~= "UNIT_DIED" or not destGUID or not destName then return end
-	-- players only; creature deaths are irrelevant here
+
+	if destGUID:sub(1, 8) == "Creature" then
+		-- the instance's last boss: flagged here, acted on when the fight's
+		-- segment closes so the kill's own healing still counts.
+		-- GUID layout: Creature-0-server-instance-zone-npcID-spawn
+		local npcID = tonumber((select(6, strsplit("-", destGUID))))
+		if npcID and HR.Data.IsFinalBoss(self.run.instanceID, npcID) then
+			self.run.finalBossDown = true
+		end
+		return
+	end
+
+	-- from here on: player deaths
 	if destGUID:sub(1, 6) ~= "Player" then return end
 
 	-- the combat log can carry a realm suffix that UnitName never has
@@ -698,10 +664,10 @@ function Tracker:Status()
 			"%s — no own healing recorded yet (tracking as \"%s\"), combat %.0fs, deaths %d",
 			run.instanceName or "?", run.myName or "?", run.combatTime, run.deaths or 0)
 	end
-	if self.finalizeTimer then
-		HR:Print("Grading is pending — the popup follows shortly.")
-	elseif not _G.RDTConfig then
-		HR:Print("Grading happens when you leave the instance.")
+	if completionKnown(run) then
+		HR:Print("Grading happens when the last boss dies.")
+	else
+		HR:Print("Last boss unknown for this instance — grading when you leave.")
 	end
 	return string.format(
 		"%s (%s) — combat %.0fs, deaths %d, dispels %d, bosses %d, my healing %s, mana %d, ilvl %d",

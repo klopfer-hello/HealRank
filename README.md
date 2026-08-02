@@ -50,9 +50,6 @@ Holy Paladin.
 
 - **[Details! Damage Meter](https://www.curseforge.com/wow/addons/details)** —
   hard requirement; HealRank reads its combat segments.
-- **RaidDeathTracker** — strongly recommended. It knows which boss ends
-  each instance, which is what lets HealRank grade exactly when the run
-  is finished. Without it, grading falls back to leaving the instance.
 
 ## Usage
 
@@ -61,9 +58,10 @@ dies** — that is the only thing that counts as a finished run. Anything
 else (leaving early, a wipe, the group disbanding) drops the run without
 grading it, so a half-cleared dungeon never lands in your history.
 
-Without RaidDeathTracker there is no way to know which boss was the last
-one, so HealRank falls back to grading shortly after you leave the
-instance; corpse runs don't end a run.
+HealRank knows the last boss of every TBC dungeon and raid, plus the
+Classic raids and Deadmines. For anything it doesn't know (multi-wing
+dungeons such as Dire Maul), it falls back to grading shortly after you
+leave the instance; corpse runs don't end a run.
 
 The minimap button opens the leaderboard (right-click: last result,
 shift-click: options).

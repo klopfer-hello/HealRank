@@ -4,7 +4,6 @@
 ## Author: Klopfer-Hello
 ## Version: 0.1.0
 ## RequiredDeps: Details
-## OptionalDeps: RaidDeathTracker
 ## DefaultState: enabled
 ## SavedVariablesPerCharacter: HealRankDB
 ## IconTexture: Interface/AddOns/HealRank/Media/icon_healrank
