@@ -15,6 +15,7 @@ local RESUME_MAX_AGE = 3600 -- seconds an interrupted run stays resumable
 local DISBAND_GRACE = 30 -- short finalize delay once the group is gone
 local LEAVE_GRACE_ALIVE = 20 -- delay after walking out alive (run is over)
 local COMPLETION_CHECK_DELAY = 3 -- lets the death tracker record the kill first
+local DIFFICULTY_RETRY = { 2, 5, 10 } -- see Tracker.RefreshDifficulty
 
 -- UnitBuff was removed on some modern clients in favor of C_UnitAuras
 local UnitBuff = UnitBuff or function(unit, index)
@@ -72,10 +73,36 @@ local function newRun()
 	}
 end
 
+-- Right after the loading screen GetInstanceInfo still reports difficulty 0
+-- with an empty name; the real value only arrives a moment later, together
+-- with the client's "Dungeon Difficulty set to ..." message. A run started
+-- in that window would be stored under key "<instanceID>:0" and never rank
+-- against the same instance's normal/heroic entries.
+function Tracker.RefreshDifficulty(run)
+	if not run or (run.difficultyID or 0) > 0 then return end
+	local _, _, difficultyID, difficultyName,
+		_, _, _, instanceID = GetInstanceInfo()
+	-- only read it while actually standing in that instance: outside, the
+	-- call describes the open world and would stamp a bogus difficulty on
+	-- a run that is being finalized after the zone-out
+	if instanceID ~= run.instanceID then return end
+	if difficultyID and difficultyID > 0 then
+		run.difficultyID = difficultyID
+		run.difficulty = difficultyName or ""
+	end
+end
+
 function Tracker:StartRun()
 	HR.db.currentRun = newRun()
 	self.run = HR.db.currentRun
 	HR:Print("Run started: %s", self.run.instanceName or "?")
+
+	local run = self.run
+	for _, delay in ipairs(DIFFICULTY_RETRY) do
+		C_Timer.After(delay, function()
+			if Tracker.run == run then Tracker.RefreshDifficulty(run) end
+		end)
+	end
 end
 
 function Tracker:CancelFinalizeTimer()
@@ -95,7 +122,15 @@ function Tracker:FinalizeRun(silent)
 	self.run = nil
 	HR.db.currentRun = nil
 
+	Tracker.RefreshDifficulty(run)
+
 	if not HR.isHealerClass then return end
+	if run.combatTime <= 0 and not next(run.healers) then
+		-- nothing ever happened in this run (zoned straight back out, or a
+		-- run replaced during the zone-in) — dropping it silently, the
+		-- "too short" notice would only be noise
+		return
+	end
 	if run.combatTime < (HR.db.options.minCombatTime or 0) then
 		HR:Print("Run in %s was too short to grade (%.0fs of combat).",
 			run.instanceName or "?", run.combatTime)
@@ -142,14 +177,24 @@ local function inGradableInstance()
 	return inInstance and (instanceType == "party" or instanceType == "raid")
 end
 
+-- back inside (corpse run, summon) vs. a genuinely different instance. A
+-- difficulty switch (Normal -> Heroic) is a NEW run, never a resume — but an
+-- UNKNOWN difficulty (0, see RefreshDifficulty) is not a switch: treating it
+-- as one restarted the run a second after every zone-in.
+local function isSameRun(run, instanceID, difficultyID)
+	if run.instanceID ~= instanceID then return false end
+	if (run.difficultyID or 0) == 0 or (difficultyID or 0) == 0 then
+		return true
+	end
+	return run.difficultyID == difficultyID
+end
+
 function Tracker:OnZoneChanged()
 	if inGradableInstance() then
 		local _, _, difficultyID, _, _, _, _, instanceID = GetInstanceInfo()
-		if self.run and self.run.instanceID == instanceID
-			and self.run.difficultyID == difficultyID then
-			-- back inside (corpse run, summon) — keep going; a difficulty
-			-- switch (Normal -> Heroic) is a NEW run, never a resume
+		if self.run and isSameRun(self.run, instanceID, difficultyID) then
 			self:CancelFinalizeTimer()
+			Tracker.RefreshDifficulty(self.run)
 		elseif self.run then
 			-- walked into a different instance: close the old run first
 			self:FinalizeRun()
@@ -257,6 +302,7 @@ function Tracker:OnCombatEnd(combatObject)
 	end
 	run.groupSize = math.max(run.groupSize, GetNumGroupMembers(), 1)
 	run.lastUpdate = time()
+	Tracker.RefreshDifficulty(run)
 
 	local healContainer = combat:GetContainer(DETAILS_ATTRIBUTE_HEAL)
 	if healContainer then
