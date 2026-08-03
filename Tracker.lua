@@ -17,6 +17,7 @@ local LEAVE_GRACE_ALIVE = 20 -- fallback only (no completion tracker present)
 local LEAVE_SETTLE = 3       -- wait for the loading screen before judging
 local RECENT_DEATH = 300     -- own death this fresh still means "coming back"
 local ABANDON_GRACE = 600    -- outside this long without a clear: drop the run
+local FINAL_KILL_GRACE = 6   -- lets the last fight's segment close before grading
 local DIFFICULTY_RETRY = { 2, 5, 10 } -- see Tracker.RefreshDifficulty
 
 -- UnitBuff was removed on some modern clients in favor of C_UnitAuras
@@ -287,6 +288,14 @@ function Tracker:DiscardRun()
 	self:CancelFinalizeTimer()
 	local run = self.run
 	if not run then return end
+
+	-- a cleared instance is a finished run, whatever ended it afterwards:
+	-- the group disbanding right after the last boss must not lose it
+	if run.finalBossDown then
+		self:GradeCompletedRun()
+		return
+	end
+
 	self.run = nil
 	HR.db.currentRun = nil
 
@@ -401,13 +410,20 @@ function Tracker:OnCombatEnd(combatObject)
 	-- a fresh gear reading now and then (upgrades looted mid-run)
 	run.ilvl = math.max(run.ilvl or 0, Tracker.AverageItemLevel())
 
-	-- the last boss died during this fight and its segment just closed, so
-	-- all of its healing is counted: the instance is done, grade it
-	if run.finalBossDown and not run.completed then
-		run.completed = true
-		HR:Print("Last boss down — grading %s.", run.instanceName or "the run")
-		self:FinalizeRun()
-	end
+	-- the last boss died in this fight and its segment just closed, so all
+	-- of its healing is counted: the instance is done, grade it
+	self:GradeCompletedRun()
+end
+
+-- Grades a run whose last boss died. Safe to call more than once and from
+-- anywhere: both the kill timer and the closing segment try it, whichever
+-- comes first wins.
+function Tracker:GradeCompletedRun()
+	local run = self.run
+	if not run or run.completed or not run.finalBossDown then return end
+	run.completed = true
+	HR:Print("Last boss down — grading %s.", run.instanceName or "the run")
+	self:FinalizeRun()
 end
 
 --------------------------------------------------------------------------
@@ -461,24 +477,35 @@ function Tracker:CountDeath(name)
 end
 
 function Tracker:OnCombatLogEvent()
-	if not self.run or not inGradableInstance() then return end
+	if not self.run then return end
 
 	local _, subEvent, _, _, _, _, _, destGUID, destName = CombatLogGetCurrentEventInfo()
 	if subEvent ~= "UNIT_DIED" or not destGUID or not destName then return end
 
+	-- the final-boss check runs even while the player is momentarily outside
+	-- (released at the graveyard when the group finishes the fight); the
+	-- run's own instance decides whether the kill belongs to it
 	if destGUID:sub(1, 8) == "Creature" then
-		-- the instance's last boss: flagged here, acted on when the fight's
-		-- segment closes so the kill's own healing still counts.
-		-- GUID layout: Creature-0-server-instance-zone-npcID-spawn
+		-- the instance's last boss. GUID layout:
+		-- Creature-0-server-instance-zone-npcID-spawn
 		local npcID = tonumber((select(6, strsplit("-", destGUID))))
-		if npcID and HR.Data.IsFinalBoss(self.run.instanceID, npcID) then
+		if npcID and HR.Data.IsFinalBoss(self.run.instanceID, npcID)
+			and not self.run.finalBossDown then
 			self.run.finalBossDown = true
+			-- grading waits a moment so the fight's segment closes first and
+			-- the kill's own healing is counted. It must not depend on that
+			-- segment arriving, though: the group can disband or the player
+			-- can be pulled out before it does.
+			C_Timer.After(FINAL_KILL_GRACE, function()
+				Tracker:GradeCompletedRun()
+			end)
 		end
 		return
 	end
 
-	-- from here on: player deaths
+	-- from here on: player deaths, which only count inside the instance
 	if destGUID:sub(1, 6) ~= "Player" then return end
+	if not inGradableInstance() then return end
 
 	-- the combat log can carry a realm suffix that UnitName never has
 	destName = Tracker.ShortName(destName)
@@ -672,10 +699,14 @@ function Tracker:Status()
 			"%s — no own healing recorded yet (tracking as \"%s\"), combat %.0fs, deaths %d",
 			run.instanceName or "?", run.myName or "?", run.combatTime, run.deaths or 0)
 	end
-	if completionKnown(run) then
-		HR:Print("Grading happens when the last boss dies.")
+	if run.finalBossDown then
+		HR:Print("Last boss is down — grading now.")
+	elseif completionKnown(run) then
+		HR:Print("Grading happens when the last boss dies (instance %d).",
+			run.instanceID or 0)
 	else
-		HR:Print("Last boss unknown for this instance — grading when you leave.")
+		HR:Print("Last boss unknown for instance %d — grading when you leave.",
+			run.instanceID or 0)
 	end
 	return string.format(
 		"%s (%s) — combat %.0fs, deaths %d, dispels %d, bosses %d, my healing %s, mana %d, ilvl %d",
