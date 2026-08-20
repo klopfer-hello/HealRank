@@ -2,7 +2,7 @@
 ## Title: HealRank
 ## Notes: Grades your healing performance after each dungeon or raid — hunt for that S rank!
 ## Author: Klopfer-Hello
-## Version: 0.1.0
+## Version: 0.2.0
 ## RequiredDeps: Details
 ## DefaultState: enabled
 ## SavedVariablesPerCharacter: HealRankDB

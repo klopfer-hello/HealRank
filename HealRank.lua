@@ -2,7 +2,7 @@
 local ADDON_NAME, HR = ...
 _G.HealRank = HR
 
-HR.VERSION = "0.1.0"
+HR.VERSION = "0.2.0"
 HR.PREFIX = "|cff58c9f5HealRank|r: "
 
 --------------------------------------------------------------------------
